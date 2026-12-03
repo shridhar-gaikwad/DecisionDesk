@@ -1,0 +1,19 @@
+flowchart LR
+  subgraph clients["Clients"]
+    D["Admin dashboard<br/>(React)"]
+    W["Chat widget<br/>(iframe on an external site)"]
+  end
+  D -->|JWT| G[api-gateway]
+  W -->|assistant token| G
+  G --> I[identity-service]
+  G --> K[knowledge-service]
+  G --> A[assistant-service]
+  A -->|"retrieve (orgId, queries)"| K
+  A -->|evaluate typed decisions| DS[decision-service]
+  A -->|"understand / explain (chat)"| OL[("Ollama<br/>qwen3:8b + nomic-embed-text")]
+  K -->|embeddings| OL
+  DS -->|"POST /v1/systemone"| S1[("Laya System 1<br/>laya-serve")]
+  I --> PG[("PostgreSQL + pgvector<br/>one schema per service")]
+  K --> PG
+  A --> PG
+  K --> FS[("PDF volume<br/>private, never served")]

@@ -1,0 +1,14 @@
+flowchart TB
+  GW[api-gateway]
+  ID[identity-service]
+  KN[knowledge-service]
+  AS[assistant-service]
+  DE[decision-service]
+  GW -->|"/api/auth/**, /api/me"| ID
+  GW -->|"/api/documents/**"| KN
+  GW -->|"/api/assistant/**, /api/usage, /api/ask, /api/public/**, /a/{token}"| AS
+  AS -->|"POST /internal/retrieve<br/>X-Internal-Key"| KN
+  AS -->|"POST /internal/decisions/evaluate<br/>X-Internal-Key"| DE
+  KN -.->|never calls| AS
+  DE -.->|never calls back| AS
+  ID -.->|no outbound calls| GW

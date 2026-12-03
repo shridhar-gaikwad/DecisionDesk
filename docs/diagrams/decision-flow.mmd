@@ -1,0 +1,18 @@
+flowchart LR
+  R["EvaluateRequest<br/>orgId + decisions"] --> V{"Valid types<br/>and sizes?"}
+  V -->|no| E["422 DECISION_INVALID"]
+  V -->|yes| M{"Missing fact or<br/>no policy clause?"}
+  M -->|yes| UK["status UNKNOWN<br/>(not sent to a model)"]
+  M -->|no| P[Route by adapter]
+  P --> RULE["Rule adapter<br/>numeric comparisons"]
+  P --> S1["System 1 adapter<br/>parallel calls to Laya"]
+  RULE --> N[Normalise to DecisionResult]
+  S1 -->|answer| N
+  S1 -->|"timeout or error after 1 retry"| F["status FAILED"]
+  N --> T{"confidence ≥ threshold?"}
+  T -->|yes| OK["status DECIDED"]
+  T -->|no| U["status UNCERTAIN"]
+  OK --> OUT[DecisionResult list]
+  U --> OUT
+  F --> OUT
+  UK --> OUT

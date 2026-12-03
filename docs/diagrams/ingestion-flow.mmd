@@ -1,0 +1,23 @@
+sequenceDiagram
+  actor Admin
+  participant GW as api-gateway
+  participant KS as knowledge-service
+  participant FS as PDF volume
+  participant DB as Postgres (knowledge schema)
+  participant OL as Ollama (nomic-embed-text)
+  Admin->>GW: POST /api/documents (PDF + JWT)
+  GW->>KS: forward (JWT checked, body size capped)
+  KS->>KS: check extension, MIME, magic bytes, size ≤ 10 MB
+  KS->>KS: PDFBox: not encrypted, 1 to 20 pages
+  KS->>DB: tx: lock org, count < 10, insert document PROCESSING
+  KS->>FS: store orgId/docId.pdf
+  KS-->>Admin: 202 Accepted (id, status PROCESSING)
+  Note over KS: async on a virtual thread
+  KS->>KS: extract text per page, clean, chunk within each page
+  KS->>OL: embed chunks in batches (search_document prefix)
+  OL-->>KS: 768-dim vectors
+  KS->>DB: tx: insert chunks + set status READY
+  alt any step fails
+    KS->>DB: status FAILED + error_code
+  end
+  Admin->>GW: GET /api/documents (poll status)

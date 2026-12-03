@@ -1,0 +1,41 @@
+flowchart LR
+  B["Browser<br/>dashboard, or external site with the iframe"] -->|"http://localhost:8080"| GW
+
+  subgraph compose["docker compose (one host)"]
+    subgraph published["Published port"]
+      GW["api-gateway :8080"]
+    end
+    subgraph private["Private network (not published)"]
+      FE["frontend :80<br/>nginx, static files"]
+      ID["identity-service :8081"]
+      KN["knowledge-service :8082"]
+      AS["assistant-service :8083"]
+      DE["decision-service :8084"]
+      PG[("postgres :5432<br/>pgvector/pgvector:pg17")]
+      OL[("ollama :11434<br/>qwen3:8b, nomic-embed-text")]
+      LA[("laya :8000<br/>laya-serve")]
+    end
+    subgraph volumes["Named volumes"]
+      V1[(pgdata)]
+      V2[(pdf-files)]
+      V3[(ollama-models)]
+      V4[(laya-models)]
+    end
+  end
+
+  GW --> FE
+  GW --> ID
+  GW --> KN
+  GW --> AS
+  AS --> KN
+  AS --> DE
+  AS --> OL
+  KN --> OL
+  DE --> LA
+  ID --> PG
+  KN --> PG
+  AS --> PG
+  PG --- V1
+  KN --- V2
+  OL --- V3
+  LA --- V4

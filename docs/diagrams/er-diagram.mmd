@@ -1,0 +1,77 @@
+erDiagram
+  ORGANIZATION ||--o{ APP_USER : has
+  ORGANIZATION ||--o{ DOCUMENT : owns
+  DOCUMENT ||--o{ DOCUMENT_CHUNK : "split into"
+  ORGANIZATION ||--|| ASSISTANT : has
+  ASSISTANT ||--o{ QUESTION_LOG : receives
+  QUESTION_LOG ||--o{ DECISION_TRACE : records
+
+  ORGANIZATION {
+    uuid id PK
+    string name
+    string slug UK
+    timestamptz created_at
+  }
+  APP_USER {
+    uuid id PK
+    uuid organization_id FK
+    string email UK
+    string password_hash
+    string role
+    timestamptz created_at
+  }
+  DOCUMENT {
+    uuid id PK
+    uuid organization_id "logical ref"
+    string original_filename
+    string storage_path
+    bigint size_bytes
+    int page_count
+    string sha256
+    string status
+    string error_code
+    int chunk_count
+    timestamptz created_at
+  }
+  DOCUMENT_CHUNK {
+    uuid id PK
+    uuid organization_id "denormalised"
+    uuid document_id FK
+    int page_number
+    int chunk_index
+    text content
+    tsvector content_tsv
+    vector embedding "768 dims"
+    string embedding_model
+  }
+  ASSISTANT {
+    uuid id PK
+    uuid organization_id UK "logical ref"
+    string display_name
+    string welcome_message
+    string token_hash UK
+    bytea token_ciphertext
+    string token_prefix
+    string status
+  }
+  QUESTION_LOG {
+    uuid id PK
+    uuid organization_id
+    uuid assistant_id FK
+    string question_type
+    string outcome
+    jsonb citations
+    int latency_ms
+    timestamptz created_at
+  }
+  DECISION_TRACE {
+    uuid id PK
+    uuid question_log_id FK
+    uuid organization_id
+    string decision_key
+    string decision_type
+    string adapter
+    jsonb result
+    double confidence
+    string status
+  }
