@@ -1,0 +1,30 @@
+# Build output
+target/
+build/
+
+# Maven
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Secrets and local config (never commit)
+.env
+*.env.local
+application-local.yml
