@@ -30,12 +30,16 @@ public class AskController {
         return new AskResponse(result.answer(), result.outcome(), result.references());
     }
 
-    /** question length is checked in the service so visitors get QUESTION_EMPTY / QUESTION_TOO_LONG. */
+    /**
+     * question length is checked in the service so visitors get QUESTION_EMPTY / QUESTION_TOO_LONG.
+     * includeTrace is a Boolean (not boolean): the widget omits it, and a missing primitive would make
+     * Jackson fail the whole request instead of defaulting (FR-22, not yet wired up).
+     */
     public record AskRequest(
             String assistantToken,
             @Size(max = 5000) String question,
             @Size(max = 64) String sessionId,
-            boolean includeTrace) {
+            Boolean includeTrace) {
     }
 
     public record AskResponse(String answer, AnswerOutcome outcome, List<Citation> references) {
