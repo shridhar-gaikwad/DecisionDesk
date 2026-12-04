@@ -2,7 +2,7 @@
 
 Multi-tenant AI Knowledge & Decision Assistant. Organizations upload PDFs and get an embeddable assistant that answers from their own documents with page-level citations (`Scholarship_Rules.pdf — Page 4`). An LLM understands the question, a **System 1 decision model** makes the typed decisions, **Java combines them**, and the LLM writes the grounded answer — or says plainly that the knowledge base does not cover the question.
 
-> **Status:** design phase. The repository holds a single-module Spring Boot skeleton; the documents below describe the target system. Built as a take-home assignment.
+> **Status:** design phase. The repository holds a single-module Spring Boot skeleton; the documents below describe the target system. Built as a take-home assignment. Progress by milestone: [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## How a question is answered
 
@@ -105,6 +105,7 @@ Then open <http://localhost:8080>. See [10-deployment](docs/10-deployment.md).
 | [08 Security](docs/08-security.md) | Threats and mitigations |
 | [09 Testing](docs/09-testing.md) | Test layers, isolation scenarios, the 12 test questions |
 | [10 Deployment](docs/10-deployment.md) | Docker Compose, configuration, hardware |
+| [Progress checklist](docs/PROGRESS.md) | Milestones M0–M10 with task IDs, current status, how to resume |
 | [Assessment plan (.docx)](docs/DecisionDesk-Assessment-Plan.docx) | The approved plan these docs are derived from |
 
 Diagram sources (Mermaid): [docs/diagrams](docs/diagrams).
