@@ -18,7 +18,10 @@ import com.decisiondesk.config.DecisionDeskProperties;
  * Starts the whole application against a real PostgreSQL + pgvector container.
  * Skipped (not failed) on machines without Docker.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "decisiondesk.security.jwt-secret=dGVzdC1vbmx5LWp3dC1zZWNyZXQtbm90LWZvci1wcm9kdWN0aW9uLTEyMzQ1Ng==",
+        "decisiondesk.security.bcrypt-strength=4"
+})
 @Testcontainers(disabledWithoutDocker = true)
 class DecisionDeskApplicationTests {
 

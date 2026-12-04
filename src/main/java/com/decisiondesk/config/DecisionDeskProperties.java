@@ -25,7 +25,22 @@ public record DecisionDeskProperties(
         @Valid @NotNull Embedding embedding,
         @Valid @NotNull Rag rag,
         @Valid @NotNull Knowledge knowledge,
-        @Valid @NotNull System1 system1) {
+        @Valid @NotNull System1 system1,
+        @Valid @NotNull Security security) {
+
+    /** Admin authentication: JWT signing and password hashing (docs/08-security.md). */
+    public record Security(
+            @NotBlank(message = "is required: set JWT_SECRET (base64 of at least 32 random bytes)") String jwtSecret,
+            @NotBlank String jwtIssuer,
+            @NotNull Duration jwtTtl,
+            @Min(4) @Max(16) int bcryptStrength) {
+
+        @Override
+        public String toString() {
+            return "Security[jwtSecret=***, jwtIssuer=" + jwtIssuer + ", jwtTtl=" + jwtTtl
+                    + ", bcryptStrength=" + bcryptStrength + "]";
+        }
+    }
 
     /** Generation settings not covered by spring.ai.ollama.chat.*. */
     public record Ai(

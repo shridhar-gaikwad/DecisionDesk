@@ -15,14 +15,15 @@ spring:
     timeout-per-shutdown-phase: 20s
 
   # --- PostgreSQL + pgvector -------------------------------------------------------------------
-  # currentSchema: the service's own schema first, then public, where the vector extension lives.
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:decisiondesk}?currentSchema=${DB_SCHEMA:decisiondesk},public
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:decisiondesk}
     username: ${DB_USERNAME:decisiondesk}
     password: ${DB_PASSWORD:}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
       connection-timeout: 5000
+      # The service's own schema first (where Flyway creates its tables), then public (the vector extension).
+      connection-init-sql: SET search_path TO ${DB_SCHEMA:decisiondesk}, public
 
   jpa:
     open-in-view: false
@@ -126,6 +127,11 @@ logging:
 
 # --- DecisionDesk settings (bound and validated by DecisionDeskProperties) -------------------------
 decisiondesk:
+  security:
+    jwt-secret: ${JWT_SECRET:}                # required: base64 of >= 32 random bytes (openssl rand -base64 32)
+    jwt-issuer: ${JWT_ISSUER:decisiondesk}
+    jwt-ttl: 1h                               # admin token lifetime (docs/08-security.md)
+    bcrypt-strength: 12                       # password hashing cost
   ai:
     answer-temperature: 0.2
   embedding:

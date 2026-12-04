@@ -57,6 +57,13 @@
             <version>${springdoc.version}</version>
         </dependency>
 
+        <!-- Security: BCrypt passwords; HS256 JWTs issued at register/login and validated as an OAuth2
+             resource server (spring-security-oauth2-jose / Nimbus). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+
         <!-- Data: PostgreSQL + pgvector. JPA for ordinary tables; vector search runs as explicit
              SQL through JdbcClient with the pgvector Java types (ADR-0002), not Spring AI's PgVectorStore. -->
         <dependency>
