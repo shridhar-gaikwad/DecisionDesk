@@ -40,7 +40,7 @@ public class Document implements Persistable<UUID> {
     @Column(name = "page_count", nullable = false)
     private int pageCount;
 
-    @Column(name = "sha256", nullable = false, columnDefinition = "char(64)")
+    @Column(name = "sha256", nullable = false, length = 64)
     private String sha256;
 
     @Enumerated(EnumType.STRING)

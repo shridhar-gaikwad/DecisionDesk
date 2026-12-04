@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.decisiondesk.common.security.JwtTokenService.IssuedToken;
+import com.decisiondesk.identity.application.LoginService;
 import com.decisiondesk.identity.application.RegistrationService;
 import com.decisiondesk.identity.application.RegistrationService.Registration;
 
@@ -23,9 +25,11 @@ import com.decisiondesk.identity.application.RegistrationService.Registration;
 public class AuthController {
 
     private final RegistrationService registrationService;
+    private final LoginService loginService;
 
-    public AuthController(RegistrationService registrationService) {
+    public AuthController(RegistrationService registrationService, LoginService loginService) {
         this.registrationService = registrationService;
+        this.loginService = loginService;
     }
 
     /** Creates an organization and its admin user; returns a JWT (201). Duplicate email: 409. */
@@ -40,6 +44,13 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
+    /** Authenticates an existing admin; returns a JWT (200). Wrong email/password: 401. */
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        IssuedToken token = loginService.login(request.email(), request.password());
+        return ResponseEntity.ok(new LoginResponse(token.value(), token.expiresInSeconds()));
+    }
+
     public record RegisterRequest(
             @NotBlank @Size(max = 120) String organizationName,
             @NotBlank @Email @Size(max = 254) String email,
@@ -52,6 +63,19 @@ public class AuthController {
     }
 
     public record RegisterResponse(String accessToken, long expiresIn, OrganizationSummary organization) {
+    }
+
+    public record LoginRequest(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 8, max = 72) String password) {
+
+        @Override
+        public String toString() {
+            return "LoginRequest[email=" + email + ", password=***]";
+        }
+    }
+
+    public record LoginResponse(String accessToken, long expiresIn) {
     }
 
     public record OrganizationSummary(UUID id, String name) {

@@ -9,7 +9,7 @@ CREATE TABLE document (
     storage_path       text        NOT NULL,
     size_bytes         bigint      NOT NULL,
     page_count         int         NOT NULL,
-    sha256             char(64)    NOT NULL,
+    sha256             varchar(64) NOT NULL,
     status             text        NOT NULL,
     error_code         text,
     chunk_count        int         NOT NULL DEFAULT 0,

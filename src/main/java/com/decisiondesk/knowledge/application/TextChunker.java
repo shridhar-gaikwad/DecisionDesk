@@ -3,6 +3,7 @@ package com.decisiondesk.knowledge.application;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.decisiondesk.config.DecisionDeskProperties;
@@ -21,6 +22,7 @@ public class TextChunker {
     private final int maxChars;
     private final int overlapChars;
 
+    @Autowired
     public TextChunker(DecisionDeskProperties properties) {
         this(properties.rag().chunkSizeTokens() * CHARS_PER_TOKEN,
                 properties.rag().chunkOverlapTokens() * CHARS_PER_TOKEN);
