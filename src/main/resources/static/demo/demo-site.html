@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Riverside College — Demo website</title>
+    <link rel="stylesheet" href="/demo/demo-site.css" />
+  </head>
+  <body>
+    <!-- A stand-in for a customer's own website, showing the assistant embedded with its iframe code (FR-12). -->
+    <header class="site-header">
+      <div class="logo">Riverside College</div>
+      <nav><a href="#">Admissions</a><a href="#">Scholarships</a><a href="#">Contact</a></nav>
+    </header>
+
+    <main class="site-main">
+      <section class="content">
+        <h1>Scholarships and financial aid</h1>
+        <p>
+          Have a question about eligibility, deadlines or fees? Ask our assistant on the right. It answers from our
+          official documents and shows the page each answer comes from.
+        </p>
+
+        <div class="setup" id="setup">
+          <h2>Demo setup</h2>
+          <p>Paste the assistant URL from the dashboard (Assistant → Public link). It is placed in an iframe exactly
+            like the embed code does.</p>
+          <form id="setup-form">
+            <input id="assistant-url" type="url" placeholder="http://localhost:8080/a/…" required />
+            <button type="submit">Show assistant</button>
+          </form>
+          <p class="hint">Tip: open this page as <code>/demo/demo-site.html?assistant=&lt;assistant URL&gt;</code> to skip this step.</p>
+          <p class="error" id="setup-error" hidden></p>
+        </div>
+      </section>
+
+      <aside class="widget" id="widget" aria-label="Assistant"></aside>
+    </main>
+
+    <script src="/demo/demo-site.js"></script>
+  </body>
+</html>

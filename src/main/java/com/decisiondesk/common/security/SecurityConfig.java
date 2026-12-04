@@ -39,12 +39,15 @@ public class SecurityConfig {
     private static final String[] VISITOR_PATHS = {
             "/api/public/**",
             "/api/ask",
-            "/a/**"
+            "/a/**",
+            "/widget/**",
+            "/demo/**"
     };
 
     /**
      * Visitor chain (docs/08-security.md): no JWT processing, so an admin token gains nothing here and
-     * an assistant token can never reach admin routes. Only the chat page (/a/**) may be framed by other sites.
+     * an assistant token can never reach admin routes. Frame options are off here; the chat page sets its own CSP
+     * (frame-ancestors *) so other sites can embed it.
      */
     @Bean
     @Order(1)

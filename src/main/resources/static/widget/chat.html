@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Assistant</title>
+    <link rel="stylesheet" href="/widget/chat.css" />
+  </head>
+  <body>
+    <div class="chat" id="chat">
+      <header class="chat-header">
+        <div class="chat-title" id="chat-title">Assistant</div>
+        <div class="chat-subtitle">Answers from this organization's documents</div>
+      </header>
+
+      <main class="chat-messages" id="messages" aria-live="polite"></main>
+
+      <form class="chat-input" id="form" autocomplete="off">
+        <textarea id="question" rows="1" maxlength="1000" placeholder="Type your question…" aria-label="Your question" disabled></textarea>
+        <button type="submit" id="send" disabled>Send</button>
+      </form>
+      <div class="chat-footer" id="counter"></div>
+    </div>
+    <script src="/widget/chat.js"></script>
+  </body>
+</html>
