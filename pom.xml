@@ -27,6 +27,7 @@
         <spring-ai.version>2.0.3</spring-ai.version>
         <pgvector.version>0.1.6</pgvector.version>
         <springdoc.version>3.2.0</springdoc.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
     </properties>
 
     <dependencyManagement>
@@ -87,6 +88,13 @@
             <groupId>com.pgvector</groupId>
             <artifactId>pgvector</artifactId>
             <version>${pgvector.version}</version>
+        </dependency>
+
+        <!-- PDF validation and per-page text extraction -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
         </dependency>
 
         <!-- AI: Ollama for chat (qwen3:8b) and embeddings (nomic-embed-text) -->

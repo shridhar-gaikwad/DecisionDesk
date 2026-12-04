@@ -74,6 +74,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
             ErrorCode code = ErrorCode.forStatus(statusCode);
             problem.setType(code.type());
+            if (code == ErrorCode.PDF_SIZE_LIMIT_EXCEEDED) {
+                problem.setTitle(code.title());
+                problem.setDetail("Max 10 MB per PDF.");
+            }
             decorate(problem, code);
         }
         return response;

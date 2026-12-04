@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 
 /**
@@ -67,7 +68,11 @@ public record DecisionDeskProperties(
 
     /** Knowledge base limits. */
     public record Knowledge(
-            @Positive int maxDocumentsPerOrg) {
+            @Positive int maxDocumentsPerOrg,
+            @Positive int maxPagesPerDocument,
+            @NotNull DataSize maxFileSize,
+            @NotBlank String storageDir,
+            @Positive int embeddingBatchSize) {
     }
 
     /** The System 1 decision model (Laya) and its decision thresholds (docs/05-ai-decision-pipeline.md). */

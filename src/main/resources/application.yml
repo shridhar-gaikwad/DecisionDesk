@@ -89,6 +89,8 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  tomcat:
+    max-swallow-size: 20MB    # read an oversized upload fully so the client gets the 413 message
 
 # --- OpenAPI + Swagger UI (/v3/api-docs, /swagger-ui.html); set API_DOCS_ENABLED=false in production --
 springdoc:
@@ -148,6 +150,10 @@ decisiondesk:
     similarity-floor: ${RAG_SIMILARITY_FLOOR:0.45}   # placeholder: calibrate for nomic-embed-text (docs/04)
   knowledge:
     max-documents-per-org: 10
+    max-pages-per-document: 20
+    max-file-size: 10MB
+    storage-dir: ${PDF_STORAGE_DIR:./data/pdf-files}   # files kept as {orgId}/{documentId}.pdf
+    embedding-batch-size: 16
   system1:
     base-url: ${SYSTEM1_BASE_URL:http://localhost:8000}
     model: ${SYSTEM1_MODEL:}                  # empty: the laya-serve default checkpoint

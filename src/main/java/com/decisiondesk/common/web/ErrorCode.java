@@ -18,6 +18,16 @@ public enum ErrorCode {
     NOT_FOUND(HttpStatus.NOT_FOUND, "Not found"),
     METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"),
     EMAIL_ALREADY_REGISTERED(HttpStatus.CONFLICT, "Email already registered"),
+    UNSUPPORTED_FILE_TYPE(HttpStatus.UNPROCESSABLE_CONTENT, "Unsupported file type"),
+    PDF_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "Invalid PDF"),
+    PDF_ENCRYPTED(HttpStatus.UNPROCESSABLE_CONTENT, "Encrypted PDF"),
+    PDF_EMPTY(HttpStatus.UNPROCESSABLE_CONTENT, "Empty PDF"),
+    PDF_PAGE_LIMIT_EXCEEDED(HttpStatus.UNPROCESSABLE_CONTENT, "PDF has too many pages"),
+    PDF_SIZE_LIMIT_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE, "PDF is too large"),
+    DOCUMENT_LIMIT_REACHED(HttpStatus.CONFLICT, "Document limit reached"),
+    DOCUMENT_DUPLICATE(HttpStatus.CONFLICT, "Duplicate document"),
+    DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Document not found"),
+    DOCUMENT_STATE_CONFLICT(HttpStatus.CONFLICT, "Document is not in a state that allows this"),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     REQUEST_FAILED(HttpStatus.BAD_REQUEST, "Request failed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error");
@@ -53,6 +63,7 @@ public enum ErrorCode {
             case 403 -> ACCESS_DENIED;
             case 404 -> NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
+            case 413 -> PDF_SIZE_LIMIT_EXCEEDED;
             case 415 -> UNSUPPORTED_MEDIA_TYPE;
             default -> status.is5xxServerError() ? INTERNAL_ERROR : REQUEST_FAILED;
         };

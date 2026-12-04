@@ -1,0 +1,192 @@
+package com.decisiondesk.knowledge.application;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import jakarta.annotation.PreDestroy;
+
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.decisiondesk.config.DecisionDeskProperties;
+import com.decisiondesk.knowledge.domain.DocumentStatus;
+import com.decisiondesk.knowledge.infrastructure.ChunkRepository;
+import com.decisiondesk.knowledge.infrastructure.ChunkRepository.NewChunk;
+import com.decisiondesk.knowledge.infrastructure.Document;
+import com.decisiondesk.knowledge.infrastructure.DocumentRepository;
+import com.decisiondesk.knowledge.infrastructure.FileStorage;
+
+/**
+ * Background pipeline that turns a stored PDF into the knowledge base (docs/04-knowledge-rag.md):
+ * per-page text -> clean -> chunks (never across pages) -> embeddings (nomic-embed-text, search_document prefix)
+ * -> document_chunk rows with page numbers, vectors and full-text, all tagged with the organization.
+ * Chunks and the READY status are written in one transaction, so a document is searchable only when complete.
+ */
+@Component
+public class DocumentProcessor {
+
+    static final String PDF_NO_TEXT = "PDF_NO_TEXT";
+    static final String PROCESSING_FAILED = "DOCUMENT_PROCESSING_FAILED";
+    private static final int MIN_TEXT_CHARS = 20;
+    private static final Logger log = LoggerFactory.getLogger(DocumentProcessor.class);
+
+    private final DocumentRepository documents;
+    private final ChunkRepository chunks;
+    private final FileStorage storage;
+    private final TextChunker chunker;
+    private final EmbeddingModel embeddingModel;
+    private final TransactionTemplate transaction;
+    private final DecisionDeskProperties properties;
+    private final String embeddingModelName;
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    public DocumentProcessor(DocumentRepository documents, ChunkRepository chunks, FileStorage storage,
+            TextChunker chunker, EmbeddingModel embeddingModel, PlatformTransactionManager transactionManager,
+            DecisionDeskProperties properties, @Value("${spring.ai.ollama.embedding.model}") String embeddingModelName) {
+        this.documents = documents;
+        this.chunks = chunks;
+        this.storage = storage;
+        this.chunker = chunker;
+        this.embeddingModel = embeddingModel;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.properties = properties;
+        this.embeddingModelName = embeddingModelName;
+    }
+
+    /** Queue a document for processing; call only after its row is committed. */
+    public void submit(UUID organizationId, UUID documentId) {
+        executor.submit(() -> process(organizationId, documentId));
+    }
+
+    void process(UUID organizationId, UUID documentId) {
+        Document document = documents.findByIdAndOrganizationId(documentId, organizationId).orElse(null);
+        if (document == null || document.getStatus() != DocumentStatus.PROCESSING) {
+            return; // deleted or already handled meanwhile
+        }
+        long started = System.nanoTime();
+        try {
+            List<PageText> pages = extractPages(storage.read(document.getStoragePath()));
+            int textChars = pages.stream().mapToInt(page -> page.text().length()).sum();
+            if (textChars < MIN_TEXT_CHARS) {
+                fail(organizationId, documentId, PDF_NO_TEXT); // scanned or image-only PDF
+                return;
+            }
+            List<PendingChunk> pending = chunkPages(pages);
+            List<NewChunk> embedded = embed(pending);
+            int count = embedded.size();
+            transaction.executeWithoutResult(status -> {
+                Document current = documents.findByIdAndOrganizationId(documentId, organizationId).orElse(null);
+                if (current == null) {
+                    return; // deleted while processing
+                }
+                chunks.deleteByDocument(organizationId, documentId);
+                chunks.insertAll(organizationId, documentId, embeddingModelName, embedded);
+                current.markReady(count);
+            });
+            log.info("Document ready: orgId={}, documentId={}, pages={}, chunks={}, ms={}", organizationId, documentId,
+                    pages.size(), count, (System.nanoTime() - started) / 1_000_000);
+        } catch (RuntimeException | IOException ex) {
+            log.warn("Document processing failed: orgId={}, documentId={}", organizationId, documentId, ex);
+            fail(organizationId, documentId, PROCESSING_FAILED);
+        }
+    }
+
+    private List<PageText> extractPages(byte[] pdfBytes) throws IOException {
+        List<PageText> pages = new ArrayList<>();
+        try (PDDocument pdf = Loader.loadPDF(pdfBytes)) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            stripper.setSortByPosition(true);
+            for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                pages.add(new PageText(page, clean(stripper.getText(pdf))));
+            }
+        }
+        return pages;
+    }
+
+    /** Joins words hyphenated across lines, drops control characters, keeps paragraph breaks. */
+    static String clean(String raw) {
+        return raw.replace("\r", "")
+                .replaceAll("(\\p{L})-\\n(\\p{Ll})", "$1$2")
+                .replaceAll("[\\p{Cntrl}&&[^\\n\\t]]", "")
+                .replaceAll("[ \\t]+", " ")
+                .replaceAll("\\n{3,}", "\n\n")
+                .strip();
+    }
+
+    private List<PendingChunk> chunkPages(List<PageText> pages) {
+        List<PendingChunk> result = new ArrayList<>();
+        int index = 0;
+        for (PageText page : pages) {
+            for (String content : chunker.chunk(page.text())) {
+                result.add(new PendingChunk(page.number(), index++, content));
+            }
+        }
+        return result;
+    }
+
+    private List<NewChunk> embed(List<PendingChunk> pending) {
+        String prefix = properties.embedding().documentPrefix();
+        int expectedDims = properties.embedding().dimensions();
+        int batchSize = properties.knowledge().embeddingBatchSize();
+        List<NewChunk> result = new ArrayList<>(pending.size());
+        for (int from = 0; from < pending.size(); from += batchSize) {
+            List<PendingChunk> batch = pending.subList(from, Math.min(pending.size(), from + batchSize));
+            List<float[]> vectors = embeddingModel.embed(batch.stream().map(chunk -> prefix + chunk.content()).toList());
+            for (int i = 0; i < batch.size(); i++) {
+                float[] vector = vectors.get(i);
+                if (vector.length != expectedDims) {
+                    throw new IllegalStateException("Embedding has " + vector.length + " dimensions; expected " + expectedDims);
+                }
+                PendingChunk chunk = batch.get(i);
+                result.add(new NewChunk(chunk.page(), chunk.index(), chunk.content(),
+                        TextChunker.estimateTokens(chunk.content()), vector));
+            }
+        }
+        return result;
+    }
+
+    private void fail(UUID organizationId, UUID documentId, String code) {
+        transaction.executeWithoutResult(status -> documents.findByIdAndOrganizationId(documentId, organizationId)
+                .ifPresent(document -> {
+                    chunks.deleteByDocument(organizationId, documentId);
+                    document.markFailed(code);
+                }));
+    }
+
+    /** Documents still PROCESSING at startup were interrupted; mark them FAILED so the admin can reprocess. */
+    @EventListener(ApplicationReadyEvent.class)
+    void failInterruptedDocuments() {
+        Integer count = transaction.execute(status ->
+                documents.failAllWithStatus(DocumentStatus.PROCESSING, DocumentStatus.FAILED, PROCESSING_FAILED));
+        if (count != null && count > 0) {
+            log.warn("Marked {} interrupted document(s) FAILED; they can be reprocessed", count);
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
+    }
+
+    private record PageText(int number, String text) {
+    }
+
+    private record PendingChunk(int page, int index, String content) {
+    }
+}
