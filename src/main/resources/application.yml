@@ -1,12 +1,166 @@
+# DecisionDesk configuration.
+# Environment-specific values come from environment variables (names as in docs/10-deployment.md where
+# they exist there), with defaults that work for local development. No secrets in this file.
+
 spring:
   application:
     name: decisiondesk
 
-server:
-  port: 8080
+  # Java 25 virtual threads: request handling and the blocking calls to Ollama and Laya are cheap to park.
+  threads:
+    virtual:
+      enabled: true
 
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  # --- PostgreSQL + pgvector -------------------------------------------------------------------
+  # currentSchema: the service's own schema first, then public, where the vector extension lives.
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:decisiondesk}?currentSchema=${DB_SCHEMA:decisiondesk},public
+    username: ${DB_USERNAME:decisiondesk}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      connection-timeout: 5000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks the entities match it
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    schemas: ${DB_SCHEMA:decisiondesk}
+    create-schemas: true
+    locations: classpath:db/migration
+
+  # --- PDF upload (docs/04: max 10 MB per PDF) ---------------------------------------------------
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+  # --- HTTP clients (Ollama via Spring AI; Laya later) ------------------------------------------
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 60s           # chat answers can take a while on a cold model
+
+  # --- Spring AI: Ollama for chat and embeddings -------------------------------------------------
+  ai:
+    model:
+      chat: ollama
+      embedding: ollama
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      init:
+        pull-model-strategy: never  # models are pulled outside the app (ollama-init container / spike)
+      chat:
+        model: ${OLLAMA_CHAT_MODEL:qwen3:8b}
+        temperature: 0.0          # plan step; the answer step overrides with decisiondesk.ai.answer-temperature
+        num-ctx: 8192             # Ollama's default window silently truncates long prompts
+        think: false              # no hidden reasoning: faster, clean JSON, nothing private to leak
+        keep-alive: 30m
+      embedding:
+        model: ${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}
+        keep-alive: 30m
+    retry:
+      max-attempts: 2             # one retry (docs/02 timeouts table)
+      on-client-errors: false
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 5s
+    # Never log prompts or completions: they hold organisation documents and visitor questions.
+    chat:
+      client:
+        observations:
+          log-prompt: false
+          log-completion: false
+      observations:
+        log-prompt: false
+        log-completion: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+# --- OpenAPI + Swagger UI (/v3/api-docs, /swagger-ui.html); set API_DOCS_ENABLED=false in production --
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}
+
+# --- Actuator and tracing -------------------------------------------------------------------------
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true             # /actuator/health/liveness and /readiness for Compose health checks
+  tracing:
+    sampling:
+      probability: 1.0            # every request gets a traceId; nothing is exported
+
+# --- Logging ---------------------------------------------------------------------------------------
+# Readable text locally; JSON with the docker profile. traceId/spanId come from Micrometer Tracing,
+# orgId is put in the MDC by the tenant filter.
+logging:
+  include-application-name: true
+  pattern:
+    correlation: "[%X{traceId:-},%X{spanId:-},%X{orgId:-}] "
+  level:
+    root: INFO
+    com.decisiondesk: ${APP_LOG_LEVEL:INFO}
+    org.springframework.ai: INFO
+    org.flywaydb: INFO
+    org.hibernate.SQL: WARN
+
+# --- DecisionDesk settings (bound and validated by DecisionDeskProperties) -------------------------
+decisiondesk:
+  ai:
+    answer-temperature: 0.2
+  embedding:
+    dimensions: ${EMBEDDING_DIMENSIONS:768}   # must match the vector(768) column
+    document-prefix: "search_document: "      # nomic-embed-text task prefixes
+    query-prefix: "search_query: "
+  rag:
+    chunk-size-tokens: 500
+    chunk-overlap-tokens: 80
+    candidates-per-branch: 20
+    rrf-k: 60
+    top-k: 6
+    top-k-multi-condition: 8
+    similarity-floor: ${RAG_SIMILARITY_FLOOR:0.45}   # placeholder: calibrate for nomic-embed-text (docs/04)
+  knowledge:
+    max-documents-per-org: 10
+  system1:
+    base-url: ${SYSTEM1_BASE_URL:http://localhost:8000}
+    model: ${SYSTEM1_MODEL:}                  # empty: the laya-serve default checkpoint
+    connect-timeout: 1s
+    read-timeout: 3s
+    max-retries: 1
+    decided-threshold: 0.70                   # P >= 0.70 decides; otherwise UNCERTAIN (docs/05)
+    choice-margin: 0.10                       # top two options closer than this: UNCERTAIN
+
+---
+# JSON logs for containers: SPRING_PROFILES_ACTIVE=docker
+spring:
+  config:
+    activate:
+      on-profile: docker
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      add:
+        service: ${spring.application.name}

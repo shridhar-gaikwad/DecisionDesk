@@ -1,0 +1,68 @@
+package com.decisiondesk.config;
+
+import java.time.Duration;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * Application settings under {@code decisiondesk.*} in application.yml.
+ * Validated at startup, so a wrong value stops the app with a clear message instead of failing later.
+ */
+@Validated
+@ConfigurationProperties("decisiondesk")
+public record DecisionDeskProperties(
+        @Valid @NotNull Ai ai,
+        @Valid @NotNull Embedding embedding,
+        @Valid @NotNull Rag rag,
+        @Valid @NotNull Knowledge knowledge,
+        @Valid @NotNull System1 system1) {
+
+    /** Generation settings not covered by spring.ai.ollama.chat.*. */
+    public record Ai(
+            @DecimalMin("0.0") @DecimalMax("2.0") double answerTemperature) {
+    }
+
+    /** Embedding vectors; dimensions must match the vector(N) column. */
+    public record Embedding(
+            @Positive int dimensions,
+            @NotBlank String documentPrefix,
+            @NotBlank String queryPrefix) {
+    }
+
+    /** Chunking and hybrid retrieval (docs/04-knowledge-rag.md). */
+    public record Rag(
+            @Positive int chunkSizeTokens,
+            @Min(0) int chunkOverlapTokens,
+            @Positive int candidatesPerBranch,
+            @Positive int rrfK,
+            @Positive int topK,
+            @Positive int topKMultiCondition,
+            @DecimalMin("0.0") @DecimalMax("1.0") double similarityFloor) {
+    }
+
+    /** Knowledge base limits. */
+    public record Knowledge(
+            @Positive int maxDocumentsPerOrg) {
+    }
+
+    /** The System 1 decision model (Laya) and its decision thresholds (docs/05-ai-decision-pipeline.md). */
+    public record System1(
+            @NotBlank String baseUrl,
+            String model,
+            @NotNull Duration connectTimeout,
+            @NotNull Duration readTimeout,
+            @Min(0) @Max(3) int maxRetries,
+            @DecimalMin("0.5") @DecimalMax("1.0") double decidedThreshold,
+            @DecimalMin("0.0") @DecimalMax("0.5") double choiceMargin) {
+    }
+}
