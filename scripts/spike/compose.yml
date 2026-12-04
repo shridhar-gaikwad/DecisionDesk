@@ -1,0 +1,42 @@
+# Spike stack (M0.3): Ollama + Laya + a small runner with bash, curl and jq.
+# Nothing is published to the host; the runner reaches the others on the compose network.
+# Usage: see README.md in this folder.
+name: decisiondesk-spike
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  laya:
+    build: ./laya
+    environment:
+      LAYA_ARGS: ${LAYA_ARGS:-}
+    volumes:
+      - laya-models:/root/.cache/huggingface
+
+  runner:
+    build: ./runner
+    profiles: ["tools"]
+    working_dir: /spike
+    volumes:
+      - ./:/spike
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      LAYA_URL: http://laya:8000
+      CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
+      EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      SYSTEM1_MODEL: ${SYSTEM1_MODEL:-}
+
+volumes:
+  # Fixed names so the main docker-compose.yml (M1.5) can reuse the downloaded models.
+  ollama-models:
+    name: decisiondesk-ollama-models
+  laya-models:
+    name: decisiondesk-laya-models

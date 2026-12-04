@@ -24,6 +24,9 @@ Thumbs.db
 *.log
 logs/
 
+# Spike output (raw model responses)
+scripts/spike/out/
+
 # Secrets and local config (never commit)
 .env
 *.env.local

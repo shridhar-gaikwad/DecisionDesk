@@ -1,0 +1,19 @@
+# Optional override: give Ollama and Laya access to all NVIDIA GPUs.
+# Use together with compose.yml:  docker compose -f compose.yml -f compose.gpu.yml ...
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+  laya:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
