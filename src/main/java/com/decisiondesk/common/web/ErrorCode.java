@@ -29,6 +29,7 @@ public enum ErrorCode {
     DOCUMENT_DUPLICATE(HttpStatus.CONFLICT, "Duplicate document"),
     DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Document not found"),
     DOCUMENT_STATE_CONFLICT(HttpStatus.CONFLICT, "Document is not in a state that allows this"),
+    ASSISTANT_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "Invalid assistant link"),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     REQUEST_FAILED(HttpStatus.BAD_REQUEST, "Request failed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error");

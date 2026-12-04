@@ -27,7 +27,22 @@ public record DecisionDeskProperties(
         @Valid @NotNull Rag rag,
         @Valid @NotNull Knowledge knowledge,
         @Valid @NotNull System1 system1,
-        @Valid @NotNull Security security) {
+        @Valid @NotNull Security security,
+        @Valid @NotNull Assistant assistant) {
+
+    /** Public assistant: base URL for links and embed code; key that encrypts stored tokens. */
+    public record Assistant(
+            @NotBlank String publicBaseUrl,
+            @NotBlank(message = "is required: set ASSISTANT_TOKEN_KEY (base64 of exactly 32 random bytes)")
+            String tokenEncryptionKey,
+            @NotBlank String defaultWelcomeMessage) {
+
+        @Override
+        public String toString() {
+            return "Assistant[publicBaseUrl=" + publicBaseUrl + ", tokenEncryptionKey=***, defaultWelcomeMessage="
+                    + defaultWelcomeMessage + "]";
+        }
+    }
 
     /** Admin authentication: JWT signing and password hashing (docs/08-security.md). */
     public record Security(

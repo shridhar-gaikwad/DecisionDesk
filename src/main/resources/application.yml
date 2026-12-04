@@ -134,6 +134,10 @@ decisiondesk:
     jwt-issuer: ${JWT_ISSUER:decisiondesk}
     jwt-ttl: 1h                               # admin token lifetime (docs/08-security.md)
     bcrypt-strength: 12                       # password hashing cost
+  assistant:
+    public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}   # used in the assistant URL and embed code
+    token-encryption-key: ${ASSISTANT_TOKEN_KEY:}                # required: base64 of 32 random bytes (AES-256-GCM)
+    default-welcome-message: "Hi! Ask me anything about our documents."
   ai:
     answer-temperature: 0.2
   embedding:

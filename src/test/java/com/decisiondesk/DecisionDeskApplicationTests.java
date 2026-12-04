@@ -20,6 +20,7 @@ import com.decisiondesk.config.DecisionDeskProperties;
  */
 @SpringBootTest(properties = {
         "decisiondesk.security.jwt-secret=dGVzdC1vbmx5LWp3dC1zZWNyZXQtbm90LWZvci1wcm9kdWN0aW9uLTEyMzQ1Ng==",
+        "decisiondesk.assistant.token-encryption-key=dGVzdC1vbmx5LWFzc2lzdGFudC10b2tlbi1rZXktMzI=",
         "decisiondesk.security.bcrypt-strength=4"
 })
 @Testcontainers(disabledWithoutDocker = true)
