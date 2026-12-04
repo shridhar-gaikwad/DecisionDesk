@@ -16,9 +16,9 @@ Claude then reads this file, the docs linked from that milestone, and `git log`,
 
 | | |
 |---|---|
-| **Current stage** | **M0 — Environment and spikes** (not started) |
+| **Current stage** | **M0 — Environment and spikes** (in progress) |
 | **Next task** | M0.1 — install Docker with GPU support |
-| **Last completed** | D — Documentation and design (2026-12-03, commit `fc751ea`) |
+| **Last completed** | M0.3 — spike scripts (2026-12-04, commit `5cb677b`) |
 | **Branch** | `dev` |
 | **Blockers** | None |
 | **Last updated** | 2026-12-04 |
@@ -29,7 +29,7 @@ Claude then reads this file, the docs linked from that milestone, and `git log`,
 |---|---|---|---|
 | S0 | Dev environment and repo | Done | — |
 | D | Documentation and design | Done | — |
-| M0 | Environment and spikes (System 1, Ollama, versions) | **Next** | Day 1, first 2 h |
+| M0 | Environment and spikes (System 1, Ollama, versions) | **In progress** | Day 1, first 2 h |
 | M1 | Project setup: multi-module, Compose, common | Not started | Day 1 |
 | M2 | Auth and organization | Not started | Day 1 |
 | M3 | Knowledge base and PDF upload | Not started | Day 1 |
@@ -67,7 +67,7 @@ Goal: remove the biggest unknowns before writing services. Refs: [ADR-0004](adr/
 
 - [ ] M0.1 Install Docker with GPU support — Windows: Docker Desktop (WSL2) + current NVIDIA driver; Linux: Docker Engine + NVIDIA Container Toolkit. Check: `docker run --rm --gpus all ubuntu nvidia-smi` lists the GPU
 - [ ] M0.2 Install Node.js LTS (needed from M2)
-- [ ] M0.3 Spike scripts in `scripts/spike/` for Ollama and Laya
+- [x] M0.3 Spike scripts in `scripts/spike/` for Ollama and Laya — how to run: [scripts/spike/README.md](../scripts/spike/README.md)
 - [ ] M0.4 Ollama spike — pull `qwen3:8b` and `nomic-embed-text`; confirm JSON-schema output with thinking off, 768-dim embeddings, tokens/second
 - [ ] M0.5 Laya spike — run `laya-serve` in Docker; confirm the `/v1/systemone` fields for choice options and score levels, the health endpoint, the bind-address flag and checkpoint names
 - [ ] M0.6 Label 20 decisions; measure Laya accuracy (root vs `laya-typed-decisions`); pick `SYSTEM1_MODEL`; note starting thresholds
