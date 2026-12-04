@@ -30,6 +30,9 @@ public enum ErrorCode {
     DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "Document not found"),
     DOCUMENT_STATE_CONFLICT(HttpStatus.CONFLICT, "Document is not in a state that allows this"),
     ASSISTANT_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "Invalid assistant link"),
+    QUESTION_EMPTY(HttpStatus.BAD_REQUEST, "Empty question"),
+    QUESTION_TOO_LONG(HttpStatus.BAD_REQUEST, "Question too long"),
+    LLM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Assistant temporarily unavailable"),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     REQUEST_FAILED(HttpStatus.BAD_REQUEST, "Request failed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error");
