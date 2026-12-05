@@ -1,6 +1,7 @@
 package com.decisiondesk.knowledge.application;
 
 import java.io.IOException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -89,7 +90,7 @@ public class DocumentProcessor {
             }
             List<PendingChunk> pending = chunkPages(pages);
             addHeaderFooterChunk(pending, extracted.headerFooterLines());
-            List<NewChunk> embedded = embed(pending);
+            List<NewChunk> embedded = embed(document.getOriginalFilename(), pending);
             int count = embedded.size();
             transaction.executeWithoutResult(status -> {
                 Document current = documents.findByIdAndOrganizationId(documentId, organizationId).orElse(null);
@@ -122,7 +123,7 @@ public class DocumentProcessor {
             for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
-                raw.add(stripper.getText(pdf));
+                raw.add(normalizeUnicode(stripper.getText(pdf)));
             }
         }
         HeaderFooterRemover.Result removed = HeaderFooterRemover.remove(raw);
@@ -152,6 +153,21 @@ public class DocumentProcessor {
         pending.add(new PendingChunk(lines.getFirst().firstPage(), pending.size(), content));
     }
 
+    /**
+     * NFKC folds ligatures (ﬁ → fi), full-width and compatibility characters and non-breaking spaces, so search
+     * matches what people type. Typographic quotes and dashes become plain ones; bullets become "- ";
+     * soft hyphens and zero-width characters are removed.
+     */
+    static String normalizeUnicode(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFKC)
+                .replaceAll("[\\u00AD\\u200B-\\u200D\\u2060\\uFEFF]", "")
+                .replaceAll("[\\u2018\\u2019\\u201A\\u201B\\u2032]", "'")
+                .replaceAll("[\\u201C\\u201D\\u201E\\u201F\\u2033]", "\"")
+                .replaceAll("[\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015\\u2212]", "-")
+                .replaceAll("(?m)^\\s*[\\u2022\\u2023\\u2043\\u2219\\u25AA\\u25AB\\u25CF\\u25E6\\u25A0\\u25A1\\u2027\\uF0B7\\uF0A7]\\s*", "- ")
+                .replace(' ', ' ');
+    }
+
     /** Joins words hyphenated across lines, drops control characters, keeps paragraph breaks. */
     static String clean(String raw) {
         return raw.replace("\r", "")
@@ -162,25 +178,46 @@ public class DocumentProcessor {
                 .strip();
     }
 
+    /**
+     * Page by page, section by section: a chunk never spans two pages or two sections. A chunk that does not start
+     * with its section heading gets "Section: …" in front, so mid-section text still says what it is about.
+     */
     private List<PendingChunk> chunkPages(List<PageText> pages) {
         List<PendingChunk> result = new ArrayList<>();
         int index = 0;
+        String heading = null;
         for (PageText page : pages) {
-            for (String content : chunker.chunk(page.text())) {
-                result.add(new PendingChunk(page.number(), index++, content));
+            for (SectionSplitter.Section section : SectionSplitter.split(page.text(), heading)) {
+                heading = section.heading();
+                for (String content : chunker.chunk(section.text())) {
+                    result.add(new PendingChunk(page.number(), index++, withHeading(section.heading(), content)));
+                }
             }
         }
         return result;
     }
 
-    private List<NewChunk> embed(List<PendingChunk> pending) {
+    private static String withHeading(String heading, String content) {
+        if (heading == null || content.startsWith(heading)) {
+            return content;
+        }
+        return "Section: " + heading + "\n" + content;
+    }
+
+    /**
+     * What gets embedded (docs/04-knowledge-rag.md): "search_document: {filename} — p.{n}: {chunk}". The small header
+     * ties a passage to its document; the stored chunk text stays without it.
+     */
+    private List<NewChunk> embed(String filename, List<PendingChunk> pending) {
         String prefix = properties.embedding().documentPrefix();
         int expectedDims = properties.embedding().dimensions();
         int batchSize = properties.knowledge().embeddingBatchSize();
         List<NewChunk> result = new ArrayList<>(pending.size());
         for (int from = 0; from < pending.size(); from += batchSize) {
             List<PendingChunk> batch = pending.subList(from, Math.min(pending.size(), from + batchSize));
-            List<float[]> vectors = embeddingModel.embed(batch.stream().map(chunk -> prefix + chunk.content()).toList());
+            List<float[]> vectors = embeddingModel.embed(batch.stream()
+                    .map(chunk -> prefix + filename + " — p." + chunk.page() + ": " + chunk.content())
+                    .toList());
             for (int i = 0; i < batch.size(); i++) {
                 float[] vector = vectors.get(i);
                 if (vector.length != expectedDims) {
