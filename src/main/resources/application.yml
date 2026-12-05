@@ -138,6 +138,9 @@ decisiondesk:
     public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}   # used in the assistant URL and embed code
     token-encryption-key: ${ASSISTANT_TOKEN_KEY:}                # required: base64 of 32 random bytes (AES-256-GCM)
     default-welcome-message: "Hi! Ask me anything about our documents."
+  rate-limit:
+    ask-per-ip-per-minute: ${ASK_RATE_LIMIT_PER_IP:10}         # one visitor; bursts up to this, then this many per minute
+    ask-per-token-per-minute: ${ASK_RATE_LIMIT_PER_TOKEN:60}   # one assistant across all visitors
   ai:
     answer-temperature: 0.2
   embedding:

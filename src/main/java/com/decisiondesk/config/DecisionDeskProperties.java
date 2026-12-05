@@ -28,7 +28,14 @@ public record DecisionDeskProperties(
         @Valid @NotNull Knowledge knowledge,
         @Valid @NotNull System1 system1,
         @Valid @NotNull Security security,
-        @Valid @NotNull Assistant assistant) {
+        @Valid @NotNull Assistant assistant,
+        @Valid @NotNull RateLimit rateLimit) {
+
+    /** Public /api/ask limits (token buckets, refilled per minute; docs/08-security.md). */
+    public record RateLimit(
+            @Min(1) int askPerIpPerMinute,
+            @Min(1) int askPerTokenPerMinute) {
+    }
 
     /** Public assistant: base URL for links and embed code; key that encrypts stored tokens. */
     public record Assistant(

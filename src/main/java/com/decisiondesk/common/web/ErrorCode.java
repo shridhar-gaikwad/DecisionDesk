@@ -33,6 +33,7 @@ public enum ErrorCode {
     QUESTION_EMPTY(HttpStatus.BAD_REQUEST, "Empty question"),
     QUESTION_TOO_LONG(HttpStatus.BAD_REQUEST, "Question too long"),
     LLM_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Assistant temporarily unavailable"),
+    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
     UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported media type"),
     REQUEST_FAILED(HttpStatus.BAD_REQUEST, "Request failed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected error");
