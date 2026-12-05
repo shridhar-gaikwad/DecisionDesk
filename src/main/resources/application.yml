@@ -49,7 +49,7 @@ spring:
   http:
     clients:
       connect-timeout: 2s
-      read-timeout: 60s           # chat answers can take a while on a cold model
+      read-timeout: ${OLLAMA_READ_TIMEOUT:180s}   # CPU-only answers can take minutes; lower on a GPU machine
 
   # --- Spring AI: Ollama for chat and embeddings -------------------------------------------------
   ai:
@@ -63,7 +63,7 @@ spring:
       chat:
         model: ${OLLAMA_CHAT_MODEL:qwen3:8b}
         temperature: 0.0          # plan step; the answer step overrides with decisiondesk.ai.answer-temperature
-        num-ctx: 8192             # Ollama's default window silently truncates long prompts
+        num-ctx: ${OLLAMA_NUM_CTX:8192}   # Ollama's default window silently truncates long prompts; 4096 is faster on CPU
         think: false              # no hidden reasoning: faster, clean JSON, nothing private to leak
         keep-alive: 30m
       embedding:
@@ -149,7 +149,7 @@ decisiondesk:
     chunk-overlap-tokens: 80
     candidates-per-branch: 20
     rrf-k: 60
-    top-k: 6
+    top-k: ${RAG_TOP_K:6}                     # passages sent to the LLM; 4 is faster on CPU
     top-k-multi-condition: 8
     similarity-floor: ${RAG_SIMILARITY_FLOOR:0.45}   # placeholder: calibrate for nomic-embed-text (docs/04)
   knowledge:
