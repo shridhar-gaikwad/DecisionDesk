@@ -54,7 +54,8 @@ public class DocumentProcessor {
     private final TransactionTemplate transaction;
     private final DecisionDeskProperties properties;
     private final String embeddingModelName;
-    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** Bounded: at most processing-concurrency documents at once, the rest queue (CPU-only Ollama is slow). */
+    private final ExecutorService executor;
 
     public DocumentProcessor(DocumentRepository documents, ChunkRepository chunks, FileStorage storage,
             TextChunker chunker, EmbeddingModel embeddingModel, PlatformTransactionManager transactionManager,
@@ -67,6 +68,8 @@ public class DocumentProcessor {
         this.transaction = new TransactionTemplate(transactionManager);
         this.properties = properties;
         this.embeddingModelName = embeddingModelName;
+        this.executor = Executors.newFixedThreadPool(properties.knowledge().processingConcurrency(),
+                Thread.ofVirtual().name("document-processing-", 1).factory());
     }
 
     /** Queue a document for processing; call only after its row is committed. */

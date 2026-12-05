@@ -87,7 +87,8 @@ public record DecisionDeskProperties(
             @Positive int maxPagesPerDocument,
             @NotNull DataSize maxFileSize,
             @NotBlank String storageDir,
-            @Positive int embeddingBatchSize) {
+            @Positive int embeddingBatchSize,
+            @Min(1) @Max(8) int processingConcurrency) {
     }
 
     /** The System 1 decision model (Laya) and its decision thresholds (docs/05-ai-decision-pipeline.md). */

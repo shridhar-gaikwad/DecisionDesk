@@ -107,13 +107,16 @@ public class DocumentService {
         storage.deleteQuietly(storagePath);
     }
 
-    /** Retries a FAILED document from its stored file. */
+    /**
+     * Re-reads a FAILED or READY document from its stored file (e.g. after extraction improvements).
+     * While it is PROCESSING the assistant does not use it; the new chunks replace the old ones in one transaction.
+     */
     public Document reprocess(TenantContext tenant, UUID documentId) {
         Document document = transaction.execute(status -> {
             Document current = get(tenant, documentId);
-            if (current.getStatus() != DocumentStatus.FAILED) {
+            if (current.getStatus() == DocumentStatus.PROCESSING) {
                 throw new ApiException(ErrorCode.DOCUMENT_STATE_CONFLICT,
-                        "Only a failed document can be reprocessed; this one is " + current.getStatus() + ".");
+                        current.getOriginalFilename() + " is already being processed.");
             }
             current.markProcessing();
             return current;

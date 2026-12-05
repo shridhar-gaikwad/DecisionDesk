@@ -46,10 +46,9 @@ public class PdfValidator {
         if (!startsLikePdf(content)) {
             throw new ApiException(ErrorCode.UNSUPPORTED_FILE_TYPE, filename + " is not a PDF file.");
         }
+        // A PDF that needs a password to open fails to load (InvalidPasswordException). One with only an owner
+        // password (copy/print restrictions, opens without a password) loads and its text can be read: accept it.
         try (PDDocument pdf = Loader.loadPDF(content)) {
-            if (pdf.isEncrypted()) {
-                throw new ApiException(ErrorCode.PDF_ENCRYPTED, filename + " is password-protected or encrypted.");
-            }
             int pages = pdf.getNumberOfPages();
             if (pages == 0) {
                 throw new ApiException(ErrorCode.PDF_EMPTY, filename + " has no pages.");
@@ -60,7 +59,8 @@ public class PdfValidator {
             }
             return pages;
         } catch (InvalidPasswordException ex) {
-            throw new ApiException(ErrorCode.PDF_ENCRYPTED, filename + " is password-protected.");
+            throw new ApiException(ErrorCode.PDF_ENCRYPTED,
+                    filename + " is password-protected. Remove the password and upload it again.");
         } catch (IOException ex) {
             throw new ApiException(ErrorCode.PDF_INVALID, filename + " isn't a readable PDF (it may be damaged).");
         }

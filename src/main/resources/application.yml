@@ -158,6 +158,7 @@ decisiondesk:
     max-file-size: 10MB
     storage-dir: ${PDF_STORAGE_DIR:./data/pdf-files}   # files kept as {orgId}/{documentId}.pdf
     embedding-batch-size: 16
+    processing-concurrency: ${PDF_PROCESSING_CONCURRENCY:1}   # documents processed at once; others wait (1 suits CPU-only Ollama)
   system1:
     base-url: ${SYSTEM1_BASE_URL:http://localhost:8000}
     model: ${SYSTEM1_MODEL:}                  # empty: the laya-serve default checkpoint
