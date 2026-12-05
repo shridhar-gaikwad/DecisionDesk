@@ -43,18 +43,21 @@ public class AnswerGenerator {
 
     private final ChatModel chatModel;
     private final JsonMapper json;
-    private final double temperature;
+    private final ChatOptions options;
 
     public AnswerGenerator(ChatModel chatModel, JsonMapper json, DecisionDeskProperties properties) {
         this.chatModel = chatModel;
         this.json = json;
-        this.temperature = properties.ai().answerTemperature();
+        // Start from the configured defaults (model, num-ctx, think...): request options replace them, not merge.
+        this.options = chatModel.getDefaultOptions().mutate()
+                .temperature(properties.ai().answerTemperature())
+                .build();
     }
 
     public GeneratedAnswer generate(String question, List<ChunkHit> sources) {
         Prompt prompt = new Prompt(
                 List.of(new SystemMessage(SYSTEM_PROMPT), new UserMessage(userMessage(question, sources))),
-                ChatOptions.builder().temperature(temperature).build());
+                options);
         ChatResponse response = chatModel.call(prompt);
         String text = response.getResult().getOutput().getText();
         return parse(text, sources.size());
