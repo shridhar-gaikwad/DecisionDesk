@@ -42,6 +42,7 @@ public class DocumentProcessor {
     static final String PDF_NO_TEXT = "PDF_NO_TEXT";
     static final String PROCESSING_FAILED = "DOCUMENT_PROCESSING_FAILED";
     private static final int MIN_TEXT_CHARS = 20;
+    private static final int HEADER_FOOTER_MAX_CHARS = 2000;
     private static final Logger log = LoggerFactory.getLogger(DocumentProcessor.class);
 
     private final DocumentRepository documents;
@@ -79,13 +80,15 @@ public class DocumentProcessor {
         }
         long started = System.nanoTime();
         try {
-            List<PageText> pages = extractPages(storage.read(document.getStoragePath()));
+            Extracted extracted = extractPages(storage.read(document.getStoragePath()));
+            List<PageText> pages = extracted.pages();
             int textChars = pages.stream().mapToInt(page -> page.text().length()).sum();
             if (textChars < MIN_TEXT_CHARS) {
                 fail(organizationId, documentId, PDF_NO_TEXT); // scanned or image-only PDF
                 return;
             }
             List<PendingChunk> pending = chunkPages(pages);
+            addHeaderFooterChunk(pending, extracted.headerFooterLines());
             List<NewChunk> embedded = embed(pending);
             int count = embedded.size();
             transaction.executeWithoutResult(status -> {
@@ -105,18 +108,48 @@ public class DocumentProcessor {
         }
     }
 
-    private List<PageText> extractPages(byte[] pdfBytes) throws IOException {
-        List<PageText> pages = new ArrayList<>();
+    /**
+     * Text per page in the PDF's own reading order. sortByPosition stays off: sorting by position reads straight
+     * across the page and merges lines of side-by-side columns, while the content order keeps each column whole.
+     * Running headers/footers and page numbers are removed before cleaning and chunking.
+     */
+    private Extracted extractPages(byte[] pdfBytes) throws IOException {
+        List<String> raw = new ArrayList<>();
         try (PDDocument pdf = Loader.loadPDF(pdfBytes)) {
             PDFTextStripper stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
+            stripper.setSortByPosition(false);
+            stripper.setLineSeparator("\n");
             for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
                 stripper.setEndPage(page);
-                pages.add(new PageText(page, clean(stripper.getText(pdf))));
+                raw.add(stripper.getText(pdf));
             }
         }
-        return pages;
+        HeaderFooterRemover.Result removed = HeaderFooterRemover.remove(raw);
+        List<String> withoutHeaders = removed.pages();
+        List<PageText> pages = new ArrayList<>(withoutHeaders.size());
+        for (int i = 0; i < withoutHeaders.size(); i++) {
+            pages.add(new PageText(i + 1, clean(withoutHeaders.get(i))));
+        }
+        return new Extracted(pages, removed.headerFooterLines());
+    }
+
+    /**
+     * Header/footer text can matter (policy name, version, effective date, department). It is removed from every
+     * page to avoid repetition, then kept once as its own searchable chunk, cited at the first page it appeared on.
+     */
+    private static void addHeaderFooterChunk(List<PendingChunk> pending, List<HeaderFooterRemover.KeptLine> lines) {
+        if (lines.isEmpty()) {
+            return;
+        }
+        StringBuilder text = new StringBuilder("Header and footer text repeated on the pages of this document: ");
+        for (int i = 0; i < lines.size(); i++) {
+            text.append(i == 0 ? "" : " | ").append(lines.get(i).text());
+        }
+        String content = text.length() > HEADER_FOOTER_MAX_CHARS
+                ? text.substring(0, HEADER_FOOTER_MAX_CHARS)
+                : text.toString();
+        pending.add(new PendingChunk(lines.getFirst().firstPage(), pending.size(), content));
     }
 
     /** Joins words hyphenated across lines, drops control characters, keeps paragraph breaks. */
@@ -185,6 +218,9 @@ public class DocumentProcessor {
     }
 
     private record PageText(int number, String text) {
+    }
+
+    private record Extracted(List<PageText> pages, List<HeaderFooterRemover.KeptLine> headerFooterLines) {
     }
 
     private record PendingChunk(int page, int index, String content) {
