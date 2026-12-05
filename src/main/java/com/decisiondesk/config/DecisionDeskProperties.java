@@ -27,6 +27,7 @@ public record DecisionDeskProperties(
         @Valid @NotNull Rag rag,
         @Valid @NotNull Knowledge knowledge,
         @Valid @NotNull System1 system1,
+        @Valid @NotNull Decision decision,
         @Valid @NotNull Security security,
         @Valid @NotNull Assistant assistant,
         @Valid @NotNull RateLimit rateLimit) {
@@ -96,6 +97,15 @@ public record DecisionDeskProperties(
             @NotBlank String storageDir,
             @Positive int embeddingBatchSize,
             @Min(1) @Max(8) int processingConcurrency) {
+    }
+
+    /** Decision pipeline (docs/05): LLM plan → System 1 decisions → combiner → LLM explanation. Off: RAG only. */
+    public record Decision(
+            boolean enabled,
+            @DecimalMin("0.0") @DecimalMax("1.0") double planTemperature,
+            @Min(1) @Max(6) int maxDecisions,
+            @Min(1) @Max(3) int chunksPerDecision,
+            @Positive int policyStateChars) {
     }
 
     /** The System 1 decision model (Laya) and its decision thresholds (docs/05-ai-decision-pipeline.md). */

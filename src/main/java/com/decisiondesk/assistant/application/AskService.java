@@ -3,6 +3,8 @@ package com.decisiondesk.assistant.application;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.slf4j.Logger;
@@ -17,6 +19,9 @@ import com.decisiondesk.assistant.infrastructure.QuestionLogRepository.Citation;
 import com.decisiondesk.common.security.TenantContext;
 import com.decisiondesk.common.web.ApiException;
 import com.decisiondesk.common.web.ErrorCode;
+import com.decisiondesk.decision.DecisionPipeline;
+import com.decisiondesk.decision.DecisionPipeline.PipelineAnswer;
+import com.decisiondesk.decision.DecisionTrace;
 import com.decisiondesk.knowledge.application.RetrievalService;
 import com.decisiondesk.knowledge.application.RetrievalService.Retrieval;
 import com.decisiondesk.knowledge.infrastructure.ChunkSearchRepository.ChunkHit;
@@ -24,7 +29,8 @@ import com.decisiondesk.knowledge.infrastructure.ChunkSearchRepository.ChunkHit;
 /**
  * Visitor question → answer (FR-13). The tenant comes only from the assistant token.
  * Grounded RAG path: retrieve (tenant-filtered) → retrieval guard → LLM answer from numbered sources
- * → keep only citations of retrieved chunks. The LLM plan + System 1 decisions extend this later (docs/05).
+ * → keep only citations of retrieved chunks. Decision questions ("am I eligible…?") first go through the
+ * {@link DecisionPipeline} (LLM plan → System 1 → combiner → LLM explain); other questions, or an invalid plan, use RAG.
  */
 @Service
 public class AskService {
@@ -32,14 +38,18 @@ public class AskService {
     public static final int MAX_QUESTION_LENGTH = 1000;
     private static final int FALLBACK_REFERENCES = 2;
     private static final Logger log = LoggerFactory.getLogger(AskService.class);
+    private static final DecisionTrace RAG_TRACE =
+            new DecisionTrace("rag", null, Map.of(), List.of(), null, null, List.of(), Map.of());
 
     private final AssistantService assistants;
     private final RetrievalService retrieval;
     private final AnswerGenerator generator;
     private final QuestionLogRepository questionLog;
+    private final DecisionPipeline pipeline;
 
     public AskService(AssistantService assistants, RetrievalService retrieval, AnswerGenerator generator,
-            QuestionLogRepository questionLog) {
+            QuestionLogRepository questionLog, DecisionPipeline pipeline) {
+        this.pipeline = pipeline;
         this.assistants = assistants;
         this.retrieval = retrieval;
         this.generator = generator;
@@ -52,6 +62,22 @@ public class AskService {
         String question = validate(rawQuestion);
         long started = System.nanoTime();
 
+        if (pipeline.enabled()) {
+            Optional<PipelineAnswer> decided;
+            try {
+                decided = pipeline.answer(tenant.orgId(), question, notInKnowledgeBase(assistant));
+            } catch (RuntimeException ex) {
+                log.warn("Decision pipeline failed: orgId={}, assistantId={}", tenant.orgId(), assistant.getId(), ex);
+                record(tenant, sessionId, question, AnswerOutcome.ERROR, List.of(), null, started);
+                throw unavailable();
+            }
+            if (decided.isPresent()) {
+                PipelineAnswer p = decided.get();
+                record(tenant, sessionId, question, p.outcome(), p.references(), p.bestSimilarity(), started);
+                return new AskResult(p.answer(), p.outcome(), p.references(), p.trace());
+            }
+        }
+
         Retrieval found;
         try {
             found = retrieval.retrieve(tenant.orgId(), question);
@@ -62,7 +88,8 @@ public class AskService {
         }
 
         if (found.isEmpty()) {
-            AskResult result = new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of());
+            AskResult result =
+                    new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of(), RAG_TRACE);
             record(tenant, sessionId, question, result.outcome(), List.of(), found.bestSimilarity(), started);
             return result;
         }
@@ -83,17 +110,17 @@ public class AskService {
 
     private AskResult toResult(Assistant assistant, GeneratedAnswer generated, List<ChunkHit> chunks) {
         if (!generated.answerable()) {
-            return new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of());
+            return new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of(), RAG_TRACE);
         }
         if (generated.citedSources().isEmpty() || generated.answer().isBlank()) {
             // Answer without valid citations cannot be trusted: point to the closest passages instead.
             List<Citation> closest = references(chunks.subList(0, Math.min(FALLBACK_REFERENCES, chunks.size())));
             return new AskResult("I found related information, but I couldn't confirm an exact answer. "
                     + "Please check the referenced pages or contact the organization.",
-                    AnswerOutcome.NEEDS_REVIEW, closest);
+                    AnswerOutcome.NEEDS_REVIEW, closest, RAG_TRACE);
         }
         List<ChunkHit> cited = generated.citedSources().stream().map(chunks::get).toList();
-        return new AskResult(generated.answer(), AnswerOutcome.ANSWERED, references(cited));
+        return new AskResult(generated.answer(), AnswerOutcome.ANSWERED, references(cited), RAG_TRACE);
     }
 
     /** File + page, de-duplicated, in citation order. */
@@ -140,6 +167,7 @@ public class AskService {
                 tenant.principalId(), outcome, citations.size(), latencyMs);
     }
 
-    public record AskResult(String answer, AnswerOutcome outcome, List<Citation> references) {
+    /** trace: what the pipeline did; returned to the visitor only when asked for (FR-22). */
+    public record AskResult(String answer, AnswerOutcome outcome, List<Citation> references, DecisionTrace trace) {
     }
 }

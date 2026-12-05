@@ -41,6 +41,14 @@ public class AnswerGenerator {
             {"answerable": true, "answer": "...", "citations": ["S1"]}
             """;
 
+    /** Explain step (docs/05 §6): the verdict was made by System 1 and Java; the LLM only puts it into words. */
+    private static final String DECISION_RULES = """
+
+            A <decision> block follows the sources. It is FINAL: it was made by the organization's decision
+            system. State it plainly and explain it from the sources. Never change it, soften it into a different
+            result, or decide anything yourself. If it lists missing information, ask the visitor for it.
+            """;
+
     private final ChatModel chatModel;
     private final JsonMapper json;
     private final ChatOptions options;
@@ -52,6 +60,15 @@ public class AnswerGenerator {
         this.options = chatModel.getDefaultOptions().mutate()
                 .temperature(properties.ai().answerTemperature())
                 .build();
+    }
+
+    /** Answer that must state a fixed decision (verdict and reasons) made outside the LLM. */
+    public GeneratedAnswer explain(String question, List<ChunkHit> sources, String decision) {
+        String user = userMessage(question, sources) + "\n\n<decision>\n"
+                + decision.replace("</decision", "< /decision") + "\n</decision>";
+        Prompt prompt = new Prompt(
+                List.of(new SystemMessage(SYSTEM_PROMPT + DECISION_RULES), new UserMessage(user)), options);
+        return parse(chatModel.call(prompt).getResult().getOutput().getText(), sources.size());
     }
 
     public GeneratedAnswer generate(String question, List<ChunkHit> sources) {

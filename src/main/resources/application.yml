@@ -170,6 +170,12 @@ decisiondesk:
     max-retries: 1
     decided-threshold: 0.70                   # P >= 0.70 decides; otherwise UNCERTAIN (docs/05)
     choice-margin: 0.10                       # top two options closer than this: UNCERTAIN
+  decision:
+    enabled: ${DECISION_PIPELINE_ENABLED:true}   # false: every question takes the plain RAG path
+    plan-temperature: 0.0
+    max-decisions: 6
+    chunks-per-decision: 2
+    policy-state-chars: 1000                  # compact policy text per decision (~250 tokens; Laya window is 512)
 
 ---
 # JSON logs for containers: SPRING_PROFILES_ACTIVE=docker

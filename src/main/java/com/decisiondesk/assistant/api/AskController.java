@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,6 +17,7 @@ import com.decisiondesk.assistant.application.AskService;
 import com.decisiondesk.assistant.application.AskService.AskResult;
 import com.decisiondesk.assistant.domain.AnswerOutcome;
 import com.decisiondesk.assistant.infrastructure.QuestionLogRepository.Citation;
+import com.decisiondesk.decision.DecisionTrace;
 
 /** Visitor question endpoint (no login). The assistant token in the body is the only credential. */
 @RestController
@@ -33,13 +36,14 @@ public class AskController {
     public AskResponse ask(@Valid @RequestBody AskRequest request, HttpServletRequest http) {
         rateLimiter.check(http.getRemoteAddr(), request.assistantToken());
         AskResult result = service.ask(request.assistantToken(), request.question(), request.sessionId());
-        return new AskResponse(result.answer(), result.outcome(), result.references());
+        return new AskResponse(result.answer(), result.outcome(), result.references(),
+                Boolean.TRUE.equals(request.includeTrace()) ? result.trace() : null);
     }
 
     /**
      * question length is checked in the service so visitors get QUESTION_EMPTY / QUESTION_TOO_LONG.
      * includeTrace is a Boolean (not boolean): the widget omits it, and a missing primitive would make
-     * Jackson fail the whole request instead of defaulting (FR-22, not yet wired up).
+     * Jackson fail the whole request instead of defaulting (FR-22).
      */
     public record AskRequest(
             String assistantToken,
@@ -48,6 +52,9 @@ public class AskController {
             Boolean includeTrace) {
     }
 
-    public record AskResponse(String answer, AnswerOutcome outcome, List<Citation> references) {
+    /** trace is left out of the JSON unless the request set includeTrace. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AskResponse(String answer, AnswerOutcome outcome, List<Citation> references,
+            DecisionTrace trace) {
     }
 }
