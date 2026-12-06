@@ -33,3 +33,17 @@ Per the plan's research (§8.1): **Jev** is hosted and proprietary, with gated a
 - **Negative:** small context (512 tokens on the root checkpoint, ~320 for the state; 1,024 on `laya-typed-decisions` / multilingual); weak zero-shot accuracy (root 0.362 on its own benchmark); over-confident probabilities; `score` is its weakest type.
 - **Mitigations:** compact per-decision state (best 1–3 sentences + only the needed facts); atomic instructions; day-1 spike measuring 20 labelled decisions; try the typed-decisions checkpoint; recalibrate thresholds; Score never the sole basis of a verdict.
 - **Open item:** confirm the exact request fields for choice options and score levels, the health endpoint, and the bind-address flag against `laya-serve` in the spike.
+
+## Amendment (2026-12-06)
+
+As built, this decision came out simpler than planned:
+
+- **Boolean and Choice only.** Score and Classification were never implemented — no `score` wire type is ever
+  sent to Laya, and there's no separate System 1 classification call (`questionType` comes from the same LLM
+  call that plans the decisions). Boolean + Choice still satisfies the brief's "at least two" [E §7].
+- **No `DecisionModelPort` interface.** `DecisionService` (`com.decisiondesk.decision.system1`) calls
+  **`SystemOneClient`** and **`RuleAdapter`** directly; the port/adapter abstraction here was never built.
+- **No `LlmStructuredAdapter`.** The disabled-by-default fallback was never added.
+
+See [docs/05-ai-decision-pipeline.md §4](../05-ai-decision-pipeline.md#4-decide-decision-pipeline) and
+[docs/STATUS-AND-RUNBOOK.md §1.12](../STATUS-AND-RUNBOOK.md) for the full detail.

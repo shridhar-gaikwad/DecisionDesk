@@ -37,7 +37,7 @@ Grading weights [E §19]: AI Architecture 30% · Question Decomposition & Decisi
 | FR-12 | Public chat page, no login, works inside an iframe on an external page | [E §3, §4] | Must |
 | FR-13 | `POST /api/ask` with assistant token + question | [E §11] | Must |
 | FR-14 | LLM understands and decomposes the question into typed sub-questions | [E §6] | Must |
-| FR-15 | System 1 evaluates Boolean / Choice / Score / Classification decisions (brief: ≥ 2 types; plan: all 4) | [E §6, §7] | Must |
+| FR-15 | System 1 evaluates Boolean / Choice decisions (brief: ≥ 2 types; plan: all 4 — **built: Boolean + Choice only**, which meets the brief's minimum) | [E §6, §7] | Must |
 | FR-16 | Independent decisions run in parallel | [E §6] "encouraged" | Should |
 | FR-17 | Decision results are combined by deterministic application code, not a prompt | [E §6, §8] | Must |
 | FR-18 | LLM writes the final answer from the combined result + retrieved context | [E §6] | Must |
@@ -90,7 +90,7 @@ Conversation handling [I]: each question is answered on its own. A `question_log
 | FR-12 | `/a/{token}` loads in an iframe on `demo-site.html` without login; the dashboard itself refuses framing |
 | FR-13 | Valid token + question returns 200 with `answer`, `references`, `outcome`; empty question → 400 `QUESTION_EMPTY` |
 | FR-14 | The understand step returns a plan that passes validation (types, ≤ 6 decisions, known keys, facts present in the question) for Q4, Q5, Q6, Q10, Q11 |
-| FR-15 | Q3 (Choice), Q4 (Boolean + Choice), Q10 (Score) and question routing (Classification) each show the expected decision type in the trace |
+| FR-15 | Q3 (Choice) and Q4 (Boolean + Choice) each show the expected decision type in the trace. Q10 was redesigned to 2× Boolean (Score was never built); `questionType` routing comes from the LLM's own plan output, not a separate Classification decision |
 | FR-16 | For Q4, the trace shows the decisions overlapping in time; decide-stage time ≈ the slowest single call, not the sum |
 | FR-17 | `CombinationEngineTest` passes; no LLM call exists between decision results and the verdict |
 | FR-18 | The answer states the Java verdict; an answer that contradicts it is regenerated once, then flagged `NEEDS_REVIEW` |

@@ -52,7 +52,7 @@ them, and a 12-question test script:
 ## How a question is answered
 
 1. **Identify the tenant** from the assistant token (never from the request body).
-2. **Understand** — the LLM (`qwen3:8b`) extracts facts, writes search queries and splits the question into typed sub-questions (Boolean, Choice, Score, Classification) — skipped, falling straight to plain RAG, when the question doesn't need a decision or the organization has no ready documents yet.
+2. **Understand** — the LLM (`qwen3:8b`) extracts facts, writes search queries and splits the question into typed sub-questions (Boolean, Choice — Score and Classification were planned but not built) — skipped, falling straight to plain RAG, when the question doesn't need a decision or the organization has no ready documents yet.
 3. **Retrieve** — org-filtered vector search over the organization's own PDF chunks, gated by a measured similarity floor (`RAG_SIMILARITY_FLOOR`, see [docs/STATUS-AND-RUNBOOK.md §1.9](docs/STATUS-AND-RUNBOOK.md)).
 4. **Decide** — the System 1 model (Laya) answers each sub-question in parallel, with probabilities.
 5. **Combine** — deterministic Java (three-valued logic + confidence thresholds) produces the verdict.
@@ -137,8 +137,9 @@ assignment weights highest:
 - **The LLM (Ollama `qwen3:8b`) plans and explains.** It turns a free-text question into structured facts, search
   queries and typed sub-questions, and later turns a fixed verdict plus numbered sources into prose. It never
   decides the verdict itself.
-- **System 1 (Laya) decides.** Each typed sub-question (Boolean / Choice / Score / Classification) is answered in
-  parallel by a small, fast, non-LLM decision model with a calibrated probability, not a free-text guess.
+- **System 1 (Laya) decides.** Each typed sub-question (Boolean / Choice — the brief's minimum of two types;
+  Score and Classification were planned but not built) is answered in parallel by a small, fast, non-LLM
+  decision model with a calibrated probability, not a free-text guess.
 - **Java combines.** `CombinationEngine` applies three-valued logic and confidence thresholds to the decision
   results deterministically — the one piece of this pipeline that is fully auditable and has no model variance.
 

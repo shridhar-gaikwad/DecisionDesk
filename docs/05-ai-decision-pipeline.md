@@ -88,15 +88,19 @@ One `qwen3:8b` call, JSON-schema output via Spring AI `.entity(QuestionPlan.clas
 
 ## 2. Classify and route
 
-Question type is a **Classification** decision. Run it on System 1 (choice over the fixed categories, raw question as state), in parallel with the understand call; the LLM's `questionType` is a cross-check and is logged in the trace [R]. If System 1 is `UNCERTAIN`, take the safe general RAG path.
+**As built, this is simpler than planned.** There is no separate System 1 "Classification" call. The same
+single `understand` LLM call (`QuestionPlanner`) that decomposes the question also returns `questionType`, picked
+from a closed set the prompt gives it (`QuestionPlanner.TYPES`): `DIRECT_INFO`, `PROCEDURAL`, `COMPARISON`,
+`POLICY`, `MULTI_CONDITION_DECISION`, `OUT_OF_SCOPE`. Java validates the value is one of these six; there's no
+confidence score to be `UNCERTAIN` about, and no cross-check against a second call.
 
-| Question type | Path | Brief §10 category |
-|---|---|---|
-| `DIRECT_INFO`, `PROCEDURAL`, `COMPARISON` | Retrieve → sufficiency check (System 1 Boolean) → LLM answer | direct, procedural, comparison |
-| `POLICY` ("which category applies?") | Retrieve → System 1 Choice → LLM answer | policy |
-| `MULTI_CONDITION_DECISION` | Retrieve per condition → System 1 Boolean/Choice in parallel → combiner → LLM answer | multi-condition |
-| `SUPPORT_STRENGTH` | Retrieve → System 1 Score → LLM answer | (decision type Score) |
-| `OUT_OF_SCOPE` | Fixed "not in the knowledge base" reply | not in KB |
+| Question type | Path |
+|---|---|
+| `POLICY`, `MULTI_CONDITION_DECISION` (and the plan has ≥ 1 decision) | `QuestionPlan.needsDecisions()` is true → decision pipeline (retrieve per condition → System 1 in parallel → combiner → LLM answer) |
+| `DIRECT_INFO`, `PROCEDURAL`, `COMPARISON`, `OUT_OF_SCOPE`, or a plan that fails validation twice | Plain RAG path (`AskService`): retrieve → similarity-floor check → LLM answer, or the fixed "not in the knowledge base" reply if nothing clears the floor |
+
+There is no `SUPPORT_STRENGTH` question type and no Score decision type (see the table below) — a comparison or
+strength-of-support question is answered by the plain RAG path, not a dedicated Score decision.
 
 ## 3. Retrieve per decision
 
@@ -129,12 +133,16 @@ The service never drops a failed or uncertain decision. It returns it with a sta
 
 ### Decision types → `/v1/systemone`
 
+**Built: Boolean and Choice only** — two of the brief's four examples (§7 asks for "at least two different
+types"). Score and Classification were planned but not implemented; there is no `score` wire type sent to Laya
+anywhere in the code, and no separate Classification decision (see "Classify and route" above).
+
 | Type | Business purpose (brief §7) | Wire type | Output | Threshold (start, recalibrate) | Combines as |
 |---|---|---|---|---|---|
 | **Boolean** | "Is the user eligible?" — one condition | 2-option `choice` `{YES, NO}` on Laya (its `noul` type has a label bias) | TRUE / FALSE + probability | P(YES) ≥ 0.70 → TRUE; ≤ 0.30 → FALSE; else UNCERTAIN | leaf in `ALL_OF`, `ANY_OF`, `NOT` |
 | **Choice** | "Which policy category applies?" | `choice`, 2–10 options | option key + distribution | top < 0.70, or top two within 0.10 → UNCERTAIN | `EQUALS`, `NOT_EQUALS`, `IN`, or the answer itself |
-| **Score** | "How strongly does the policy support an outcome?" | `score`, 3–5 ordered levels | expected score + distribution | report as strength; never the sole basis of a verdict (Laya's weakest type) | `SCORE_AT_LEAST`, or reported |
-| **Classification** | "What type of question is this?" | `choice` over fixed categories | category + confidence | UNCERTAIN → general RAG path | routes the pipeline; not combined |
+| ~~Score~~ | "How strongly does the policy support an outcome?" | — not built — | — | — | — |
+| ~~Classification~~ | "What type of question is this?" | — not built; `questionType` comes from the same LLM call that plans the decisions, not a separate System 1 call — | — | — | — |
 
 ### Compact state per decision [R]
 
@@ -171,7 +179,9 @@ Example request for `gpa_ok` (field names follow the shared Jev/Laya `/v1/system
 
 ## 5. Combine (Java)
 
-`CombinationEngine` evaluates a small sealed expression tree — `AllOf`, `AnyOf`, `Not`, `Equals`, `NotEquals`, `In`, `ScoreAtLeast` — with three-valued logic [E §8] + [R]:
+`CombinationEngine` evaluates a small sealed expression tree — as built, `Ref`, `AllOf`, `AnyOf`, `Not`, `Equals`
+(takes a `negated` flag, so this one node covers both `EQUALS` and `NOT_EQUALS`), `In` — with three-valued logic
+[E §8] + [R]. No `ScoreAtLeast`: there's no Score decision type to combine (see §4 above).
 
 | Operator | TRUE when | FALSE when | Otherwise |
 |---|---|---|---|
@@ -232,9 +242,14 @@ From the plan's research (§8.1); verify in the day-1 spike [R].
 
 An `LlmStructuredAdapter` exists only as a labelled fallback and is **disabled by default**: using the LLM as the decider would undercut [E §8].
 
-## Java shapes (no code yet)
+## Java shapes — original sketch vs. as built
+
+This was the pre-build sketch; kept for history, with the real shapes next to it. `type` ended up a plain
+`String` (`"BOOLEAN"`/`"CHOICE"`), not a 4-value enum, and there's no `ScoreSpec`/`ClassificationSpec` or
+`LlmStructuredAdapter` — simpler than planned, not richer.
 
 ```java
+// --- sketch (not what was built) ---
 enum DecisionType { BOOLEAN, CHOICE, SCORE, CLASSIFICATION }
 enum DecisionStatus { DECIDED, UNCERTAIN, UNKNOWN, FAILED }
 
@@ -247,6 +262,13 @@ record DecisionResult(String key, DecisionType type, Object value, double confid
 
 interface DecisionModelPort { List<DecisionResult> evaluate(List<DecisionTask> tasks); }
 // adapters: SystemOneHttpAdapter (Laya), RuleAdapter, LlmStructuredAdapter (off by default)
+
+// --- as built: com.decisiondesk.decision.DecisionResult ---
+record DecisionResult(String key, String type, Status status, String value, double confidence,
+                      String adapter, String detail, List<ChunkHit> sources) {
+    enum Status { DECIDED, UNCERTAIN, MISSING_FACT, NO_POLICY, FAILED }
+}
+// no DecisionModelPort interface; DecisionService calls SystemOneClient or RuleAdapter directly
 
 sealed interface Expr permits AllOf, AnyOf, Not, Equals, NotEquals, In, ScoreAtLeast, Ref {}
 ```

@@ -288,6 +288,50 @@ actual code (grep/read, not assumption) and fixed what didn't match:
 - **Not touched** (same scope call as §1.10): ADR-0003–0006 keep a few stray `*-service` prose mentions; left as
   minor, since their actual decisions are still accurate.
 
+### 1.12 Only Boolean + Choice decision types were actually built (2026-12-06)
+
+Found while re-checking the brief against the code a second time (`grep -rn "SCORE\|CLASSIFICATION"` over the
+`decision` package returns nothing). `docs/05-ai-decision-pipeline.md` had described all four decision types
+(Boolean, Choice, Score, Classification) as built, plus a separate System 1 "Classification" call run in parallel
+with the understand step — none of that is true. **As built:**
+
+- Only `BOOLEAN` and `CHOICE` decisions exist (`QuestionPlan.PlannedDecision.type` is a plain string, checked
+  nowhere against `SCORE`/`CLASSIFICATION`; `CombinationEngine`'s `Expr` has no `ScoreAtLeast`).
+- `questionType` (`DIRECT_INFO`/`PROCEDURAL`/`COMPARISON`/`POLICY`/`MULTI_CONDITION_DECISION`/`OUT_OF_SCOPE`)
+  comes from the same single `understand` LLM call that plans the decisions (`QuestionPlanner`) — there's no
+  second, parallel System 1 classification call, and no confidence score to be `UNCERTAIN` about.
+- This still satisfies brief §7 ("at least two different types") — Boolean + Choice is two — but it is **not**
+  "all four," which several docs (and my own earlier summary to the user in this session) overstated.
+
+Fixed `05-ai-decision-pipeline.md` (the "Classify and route" section, the decision-types table, the combine
+operators, the "Java shapes" sketch), `01-requirements.md` (FR-15), and `09-testing.md`'s Q10 row (Score was
+swapped for a second Boolean in `sample-data/questions.json`, already correctly noted in that file — the docs
+describing the test plan had not been updated to match). Also fixed `02-architecture.md`'s "Ports and adapters"
+table, which invented a `DecisionModelPort` interface and a `SystemOneHttpAdapter` class name that don't exist;
+`DecisionService` calls `SystemOneClient` and `RuleAdapter` directly.
+
+### 1.13 Gaps against the brief, for submission (2026-12-06)
+
+Checked the actual assignment PDF (`AI_Knowledge_Decision_Assistant_Assignment.pdf`) section by section against
+the running code. Everything in §1–§10, §12–§15A and §17–§18 of the brief is built and verified (see §1.1 and
+the sections above). What's left:
+
+| Brief § | Gap | Severity |
+|---|---|---|
+| 16 | **Demo video (8–15 min).** Not started — the only clearly missing mandatory deliverable. | Mandatory, not done |
+| 3 | "...upload replacements/new documents": there's no single "replace" action (no `PUT /api/documents/{id}`). Delete-then-upload-new works and is already in the README's known limitations, but it's not literally a "replacement" in one step. | Minor, already disclosed |
+| 11 | "Explicitly test isolation in the submission": real and enforced in code, and `scripts/isolation-check.ps1` proves it live, but there's no *automated* isolation test (no `TenantIsolationIT`) — see §1.4/§09-testing.md. | Minor, arguably satisfied by the script |
+| 7 | Decision types: brief asks for ≥ 2; **Boolean + Choice are built (2)**, satisfying the minimum — Score and Classification were planned, not built (§1.12). Not a gap against the brief's actual requirement, but worth knowing before narrating the demo video, so as not to overclaim all four types. | Informational only |
+
+Not in the brief, but worth knowing before submitting: no automated test suite exists anywhere (§1.11), and the
+repo is still on `dev`, not merged to `main` (the brief only asks for "a GitHub Repository," not a specific
+branch, so this is a judgement call, not a gap).
+
+**Recommended before recording the demo video:** one continuous, unbroken walkthrough through the real UI —
+register → upload → generate embed code → open `demo-site.html` → ask a question — since the pieces have each
+been verified separately (including right after the P8 dashboard rebuild) but not as one single pass end to end,
+and the video needs exactly that flow (§15B, §16).
+
 ---
 
 ## 2. Runbook (Windows, PowerShell, CPU-only)

@@ -98,7 +98,7 @@ Brief minimums [E §18]: ≥ 2 orgs ✔ · 2–3 PDFs each ✔ · 10+ questions 
 | Q7 | Riverside | Compare merit and need-based scholarships | Comparison | Sufficiency | Side by side + pages |
 | Q8 | Riverside | What is the cafeteria menu on Friday? | Not in KB | — | `UNANSWERED` |
 | Q9 | Northwind | How many paid leave days do I get? | Direct + isolation | Sufficiency | 20 days (not Riverside's 12) |
-| Q10 | Northwind | Can I work from another country for 2 weeks if my manager approves? | Multi-condition + strength | Boolean + Score | Verdict + support strength |
+| Q10 | Northwind | Can I work from another country for 2 weeks if my manager approves? | Multi-condition | 2× Boolean (duration, manager approval) — adapted from the original Boolean + Score design since Score was never built; see `sample-data/questions.json`'s note on Q10 | Verdict `ELIGIBLE` |
 | Q11 | Northwind | Is a ₹8,000 client dinner reimbursable without pre-approval? | Boolean + numeric rule | Boolean (Laya) + rule | Verdict + page |
 | Q12 | Northwind | What is the merit scholarship GPA? | Not in KB / cross-tenant | — | `UNANSWERED` |
 

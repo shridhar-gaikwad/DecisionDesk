@@ -146,7 +146,7 @@ the deployment unit around the modules changed.
 | `EmbeddingModel` (Spring AI) | knowledge | **Ollama `nomic-embed-text` via Spring AI** |
 | `RetrievalService` | assistant calls it; implemented in knowledge | **direct method call, in-process** |
 | `DecisionPipeline` | assistant calls it; implemented in decision | **direct method call, in-process** |
-| `DecisionModelPort` | decision | **`SystemOneHttpAdapter` (Laya)** |
+| — (no port interface) | `DecisionService` calls directly | **`SystemOneClient`** (Laya, `/v1/systemone`) and **`RuleAdapter`** (numeric comparisons) |
 | PDF storage | knowledge | **local volume** (`PDF_STORAGE_DIR`) |
 
 ## Code layout (as built)
