@@ -47,7 +47,7 @@ Last updated: 2026-12-06 (P5–P9 packaging) · backend `dev` at `b8d7d07` · fr
 | P5 | `.env.example` with every variable | 15A | ✅ Done — see §1.10 |
 | P6 | README rewrite: setup, architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations | 15A, 17 | ✅ Done — see §1.10 |
 | P7 | Docker Compose: Postgres + pgvector, Ollama (+ model pull), Laya, app | 15B | ✅ Done — see §1.10 |
-| P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | Code done (SPA controller + security paths) — see §1.10. Wiring the built `dist/` in is blocked on a fresh `npm run build` in `DecisionDesk_FE` |
+| P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | ✅ Done — see §1.10 |
 | P9 | Align docs with the built single-app design (`02-architecture`, `PROGRESS.md`, ADR-0001) | 17, 19 | ✅ Done — see §1.10 |
 | P10 | Adjust `SystemOneClient` to Laya's real request/response format | 6 | ✅ Done — see §1.5 |
 | P11 | Set the similarity-floor default from measured scores | 9 | ✅ Done — see §1.9. `0.45` → `0.55` |
@@ -217,11 +217,13 @@ this one still is.
   `/assistant`, `/usage` to `/index.html` (SPA fallback for direct navigation/refresh); `SecurityConfig`'s
   `PUBLIC_PATHS` now also permits `/`, `/index.html`, `/assets/**` and those same five routes, so the dashboard
   shell loads before there is a JWT to attach — the dashboard's own JS still attaches one to every `/api/...`
-  call it makes afterward. **Not done:** copying `DecisionDesk_FE`'s built `dist/` into
-  `src/main/resources/static/`. Its `dist/` is still the one from 2026-12-04, two commits behind; the user
-  chose to run `npm run build` themselves rather than have Claude find/use a Node toolchain. Once that's done,
-  copy `dist/*` into `static/` (not touching the existing `static/widget/`) and verify `/`, `/login`, etc. all
-  serve the dashboard and refresh correctly.
+  call it makes afterward. The user rebuilt `DecisionDesk_FE` (`npm run build`); its `dist/index.html` and
+  `dist/assets/*` were copied into `src/main/resources/static/` (leaving the existing `static/widget/` and
+  `static/demo/` untouched) and the backend was restarted to pick up the new classpath resources. Verified live
+  in a real browser: `/` and a direct, cold navigation to `/documents` (not client-side routing — a fresh
+  request) both correctly serve the SPA shell; React Router's own `ProtectedRoute` then redirects an
+  unauthenticated visitor to `/login` as expected; no console errors; `GET /api/documents` without a JWT still
+  returns 401, confirming the new public paths didn't loosen anything they shouldn't have.
 - **P6 (README) and P9 (docs):** rewrote `README.md` (setup for both Docker Compose and local runs, the real
   architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations) and
   `docs/02-architecture.md` and `docs/10-deployment.md` in full to describe the single-module build instead of
@@ -557,4 +559,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8), P11 ✅ done (§1.9), P5/P6/P7/P9 ✅ done (§1.10) → P8 finish: once `DecisionDesk_FE` is rebuilt (`npm run build`), copy `dist/*` into `src/main/resources/static/` and verify the dashboard serves and refreshes correctly at `/`, `/login`, `/documents`, `/assistant`, `/usage`.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8), P11 ✅ done (§1.9), P5–P9 ✅ done (§1.10) → all pending items (P1–P11) are now complete.

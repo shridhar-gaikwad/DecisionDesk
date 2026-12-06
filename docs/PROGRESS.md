@@ -25,11 +25,11 @@ Claude then reads this file, the docs linked from that milestone, and `git log`,
 
 | | |
 |---|---|
-| **Current stage** | Packaging (README, Docker Compose, docs) — functionally, M0–M9 are done |
-| **Next task** | P8 — wire the built React dashboard into `src/main/resources/static/` once rebuilt |
-| **Last completed** | P7 — root `Dockerfile` + `docker-compose.yml` for the full stack (2026-12-06) |
+| **Current stage** | Packaging done (P1–P11 all complete); remaining is M10.4 (demo video) and M10.5 (merge to `main`) |
+| **Next task** | M10.4 — demo video, 8–15 min |
+| **Last completed** | P8 — built React dashboard wired into `src/main/resources/static/`, verified live in-browser (2026-12-06) |
 | **Branch** | `dev` |
-| **Blockers** | P8 needs a fresh `npm run build` in `DecisionDesk_FE` (stale `dist/`, two commits behind) |
+| **Blockers** | None |
 | **Last updated** | 2026-12-06 |
 
 ## Stages
