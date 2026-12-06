@@ -34,6 +34,10 @@ html, body {
 .refs { margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px solid #eef0f3; font-size: 0.82rem; color: #6b7280; white-space: normal; }
 .refs ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
 
+.trace { margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px solid #eef0f3; font-size: 0.78rem; color: #6b7280; white-space: normal; }
+.trace summary { cursor: pointer; font-weight: 600; color: #2f5bea; }
+.trace-body { margin-top: 0.3rem; display: flex; flex-direction: column; gap: 0.15rem; font-family: ui-monospace, Consolas, monospace; }
+
 .typing { display: inline-flex; gap: 4px; align-items: center; }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: #9aa1ad; animation: blink 1.2s infinite ease-in-out; }
 .typing span:nth-child(2) { animation-delay: 0.2s; }

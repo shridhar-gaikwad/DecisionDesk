@@ -92,6 +92,11 @@ public class DocumentService {
         return documents.findAllByOrganizationIdOrderByCreatedAtDesc(tenant.orgId());
     }
 
+    /** Whether the organization has anything to answer from (used to skip the ask flow's LLM calls early). */
+    public boolean hasReadyDocuments(UUID organizationId) {
+        return documents.existsByOrganizationIdAndStatus(organizationId, DocumentStatus.READY);
+    }
+
     public Document get(TenantContext tenant, UUID documentId) {
         return documents.findByIdAndOrganizationId(documentId, tenant.orgId())
                 .orElseThrow(() -> new ApiException(ErrorCode.DOCUMENT_NOT_FOUND, "Document not found."));

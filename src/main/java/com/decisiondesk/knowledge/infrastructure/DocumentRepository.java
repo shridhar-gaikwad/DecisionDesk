@@ -17,6 +17,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
 
     boolean existsByOrganizationIdAndSha256(UUID organizationId, String sha256);
 
+    boolean existsByOrganizationIdAndStatus(UUID organizationId, DocumentStatus status);
+
     Optional<Document> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
     List<Document> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);

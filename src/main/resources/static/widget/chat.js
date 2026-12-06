@@ -59,6 +59,44 @@
     scrollToBottom();
   }
 
+  // Only present when the assistant's demo mode is on (server-side gate; see AskService.withTrace).
+  function addTrace(messageEl, trace) {
+    if (!trace) return;
+    var details = document.createElement('details');
+    details.className = 'trace';
+    var summary = document.createElement('summary');
+    summary.textContent = 'Decision trace (' + trace.path + ')';
+    details.appendChild(summary);
+
+    var body = document.createElement('div');
+    body.className = 'trace-body';
+
+    if (trace.questionType) {
+      body.appendChild(traceLine('Question type: ' + trace.questionType));
+    }
+    (trace.decisions || []).forEach(function (step) {
+      var line = step.key + ': ' + step.status + (step.value ? ' ' + step.value : '')
+        + ' (confidence ' + step.confidence + ', via ' + step.adapter + ')';
+      body.appendChild(traceLine(line));
+    });
+    if (trace.verdict) {
+      body.appendChild(traceLine('Verdict: ' + trace.verdict));
+    }
+    (trace.reasons || []).forEach(function (reason) {
+      body.appendChild(traceLine(reason));
+    });
+
+    details.appendChild(body);
+    messageEl.appendChild(details);
+    scrollToBottom();
+  }
+
+  function traceLine(text) {
+    var line = document.createElement('div');
+    line.textContent = text;
+    return line;
+  }
+
   function addTyping() {
     var el = document.createElement('div');
     el.className = 'msg msg-bot';
@@ -135,7 +173,7 @@
     fetch('/api/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ assistantToken: token, question: question, sessionId: sessionId }),
+      body: JSON.stringify({ assistantToken: token, question: question, sessionId: sessionId, includeTrace: true }),
     })
       .then(function (response) {
         return readJson(response).then(function (data) {
@@ -151,6 +189,7 @@
           var unanswered = data.outcome === 'UNANSWERED';
           var el = addMessage(data.answer || "I couldn't find this in the knowledge base.", unanswered ? 'bot msg-unanswered' : 'bot');
           addReferences(el, data.references);
+          addTrace(el, data.trace);
         });
       })
       .catch(function () {

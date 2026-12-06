@@ -42,8 +42,8 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 |---|---|---|---|
 | P1 | **Test data:** 2 orgs, 2–3 PDFs each, 10+ questions (direct, policy, procedural, comparison, ≥ 2 multi-condition, ≥ 1 multi-decision, ≥ 1 not in the knowledge base) with expected outcomes | 10, 15A, 18 | ✅ Done — see §1.6. Goes in `sample-data/` |
 | P2 | **Isolation check script:** two orgs, cross-org questions, assistant token on admin APIs, other org's document id, old token after regenerate | 11 ("explicitly test isolation") | ✅ Done — see §1.7. `scripts/isolation-check.ps1` |
-| P3 | **Trace only in demo mode:** return the trace only when the assistant's `demoMode` is on; show it under each answer in the chat page | 16 (video) | `demoMode` already exists on the assistant |
-| P4 | Skip the plan step when the org has no READY documents | — | Saves one LLM call |
+| P3 | **Trace only in demo mode:** return the trace only when the assistant's `demoMode` is on; show it under each answer in the chat page | 16 (video) | ✅ Done — see §1.8 |
+| P4 | Skip the plan step when the org has no READY documents | — | ✅ Done — see §1.8. Saves one LLM call |
 | P5 | `.env.example` with every variable | 15A | Mandatory |
 | P6 | README rewrite: setup, architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations | 15A, 17 | Mandatory. Current README describes the original microservices plan |
 | P7 | Docker Compose: Postgres + pgvector, Ollama (+ model pull), Laya, app | 15B | One-command run |
@@ -152,6 +152,27 @@ All 6 pass. Two things found and fixed while building it (both in the script, no
 - PowerShell 5.1's `$_.ErrorDetails.Message` is empty for an `application/problem+json` error body (confirmed:
   the raw response stream does contain `"code":"ASSISTANT_TOKEN_INVALID"`); the script reads the raw stream
   itself (`Get-ErrorCode`) instead of relying on `ErrorDetails`.
+
+### 1.8 P3 + P4 (2026-12-06)
+
+**P3 — trace only in demo mode.** `AskController` already gated the trace on the request's `includeTrace`, but
+never checked the assistant's `demoMode` — a visitor who sent `includeTrace: true` always got it. `AskService`
+now wraps every `AskResult` through a new `withTrace(result, assistant.isDemoMode())` before returning: the
+trace is nulled out whenever `demoMode` is off, regardless of what the request asked for. The controller's
+existing `includeTrace` check is unchanged and still applies on top, so both must be true. Also wired up the
+chat widget itself (`static/widget/chat.js`/`chat.css`): it now always sends `includeTrace: true` (safe, since
+the server is the real gate) and renders a collapsible "Decision trace" block under each answer when the
+response includes one. Verified live in the browser against Riverside's assistant with `demoMode` toggled via
+`PATCH /api/assistant`: off → no trace even with `includeTrace: true`; on → trace block renders and expands,
+showing `questionType`, each decision (key/status/value/confidence/adapter), the verdict and reasons for a
+decision-path answer, and just the bare path for a RAG-path answer (whose trace carries nothing else). Reset
+`demoMode` back to `false` afterward.
+
+**P4 — skip the plan step with no READY documents.** Added `DocumentService.hasReadyDocuments(orgId)` (backed
+by a new `DocumentRepository.existsByOrganizationIdAndStatus`). `AskService.ask()` checks it first and
+short-circuits straight to `UNANSWERED` when an org has zero READY documents, skipping both the planner's LLM
+call and the retrieval's embedding call entirely. Verified live: a freshly registered org with no documents
+answered in 253ms (vs. multi-second/multi-minute LLM-backed calls otherwise).
 
 ---
 
@@ -476,4 +497,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7) → P3 + P4 → P11 (re-measure against P1's dataset; also recheck the decision-path gap noted in §1.7) → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8) → P11 (re-measure against P1's dataset; also recheck the decision-path gap noted in §1.7) → P5–P9 packaging.

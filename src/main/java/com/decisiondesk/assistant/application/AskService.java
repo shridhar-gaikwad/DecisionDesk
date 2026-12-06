@@ -22,6 +22,7 @@ import com.decisiondesk.common.web.ErrorCode;
 import com.decisiondesk.decision.DecisionPipeline;
 import com.decisiondesk.decision.DecisionPipeline.PipelineAnswer;
 import com.decisiondesk.decision.DecisionTrace;
+import com.decisiondesk.knowledge.application.DocumentService;
 import com.decisiondesk.knowledge.application.RetrievalService;
 import com.decisiondesk.knowledge.application.RetrievalService.Retrieval;
 import com.decisiondesk.knowledge.infrastructure.ChunkSearchRepository.ChunkHit;
@@ -46,14 +47,16 @@ public class AskService {
     private final AnswerGenerator generator;
     private final QuestionLogRepository questionLog;
     private final DecisionPipeline pipeline;
+    private final DocumentService documents;
 
     public AskService(AssistantService assistants, RetrievalService retrieval, AnswerGenerator generator,
-            QuestionLogRepository questionLog, DecisionPipeline pipeline) {
+            QuestionLogRepository questionLog, DecisionPipeline pipeline, DocumentService documents) {
         this.pipeline = pipeline;
         this.assistants = assistants;
         this.retrieval = retrieval;
         this.generator = generator;
         this.questionLog = questionLog;
+        this.documents = documents;
     }
 
     public AskResult ask(String token, String rawQuestion, String sessionId) {
@@ -61,6 +64,14 @@ public class AskService {
         TenantContext tenant = assistants.tenantFor(assistant);
         String question = validate(rawQuestion);
         long started = System.nanoTime();
+
+        if (!documents.hasReadyDocuments(tenant.orgId())) {
+            // Nothing to plan or retrieve against: skip the plan call and the embedding call entirely.
+            AskResult result =
+                    new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of(), RAG_TRACE);
+            record(tenant, sessionId, question, result.outcome(), List.of(), null, started);
+            return withTrace(result, assistant.isDemoMode());
+        }
 
         if (pipeline.enabled()) {
             Optional<PipelineAnswer> decided;
@@ -74,7 +85,8 @@ public class AskService {
             if (decided.isPresent()) {
                 PipelineAnswer p = decided.get();
                 record(tenant, sessionId, question, p.outcome(), p.references(), p.bestSimilarity(), started);
-                return new AskResult(p.answer(), p.outcome(), p.references(), p.trace());
+                return withTrace(new AskResult(p.answer(), p.outcome(), p.references(), p.trace()),
+                        assistant.isDemoMode());
             }
         }
 
@@ -91,7 +103,7 @@ public class AskService {
             AskResult result =
                     new AskResult(notInKnowledgeBase(assistant), AnswerOutcome.UNANSWERED, List.of(), RAG_TRACE);
             record(tenant, sessionId, question, result.outcome(), List.of(), found.bestSimilarity(), started);
-            return result;
+            return withTrace(result, assistant.isDemoMode());
         }
 
         GeneratedAnswer generated;
@@ -105,7 +117,15 @@ public class AskService {
 
         AskResult result = toResult(assistant, generated, found.chunks());
         record(tenant, sessionId, question, result.outcome(), result.references(), found.bestSimilarity(), started);
-        return result;
+        return withTrace(result, assistant.isDemoMode());
+    }
+
+    /** FR-22/P3: the trace is only ever useful behind the assistant's demo mode, regardless of includeTrace. */
+    private static AskResult withTrace(AskResult result, boolean demoMode) {
+        if (demoMode || result.trace() == null) {
+            return result;
+        }
+        return new AskResult(result.answer(), result.outcome(), result.references(), null);
     }
 
     private AskResult toResult(Assistant assistant, GeneratedAnswer generated, List<ChunkHit> chunks) {
