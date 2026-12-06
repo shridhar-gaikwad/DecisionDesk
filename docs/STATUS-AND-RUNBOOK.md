@@ -40,7 +40,7 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 
 | # | Item | Brief § | Notes |
 |---|---|---|---|
-| P1 | **Test data:** 2 orgs, 2–3 PDFs each, 10+ questions (direct, policy, procedural, comparison, ≥ 2 multi-condition, ≥ 1 multi-decision, ≥ 1 not in the knowledge base) with expected outcomes | 10, 15A, 18 | Mandatory. Goes in `sample-data/` |
+| P1 | **Test data:** 2 orgs, 2–3 PDFs each, 10+ questions (direct, policy, procedural, comparison, ≥ 2 multi-condition, ≥ 1 multi-decision, ≥ 1 not in the knowledge base) with expected outcomes | 10, 15A, 18 | ✅ Done — see §1.6. Goes in `sample-data/` |
 | P2 | **Isolation check script:** two orgs, cross-org questions, assistant token on admin APIs, other org's document id, old token after regenerate | 11 ("explicitly test isolation") | Mandatory. A runnable script, not unit tests |
 | P3 | **Trace only in demo mode:** return the trace only when the assistant's `demoMode` is on; show it under each answer in the chat page | 16 (video) | `demoMode` already exists on the assistant |
 | P4 | Skip the plan step when the org has no READY documents | — | Saves one LLM call |
@@ -107,6 +107,18 @@ Run with: host Ollama (`qwen3:8b`, `nomic-embed-text`), Laya in Docker (`laya-rl
 **T4 — Similarity floor:** 5 answerable + 5 unanswerable questions against the (single-chunk) merit-scholarship PDF. `best_similarity`: answerable `{0.798, 0.835, 0.842, 0.852}`, unanswerable `{0.459, 0.531, 0.694, 0.735, 0.774}`. There is a gap (0.774 vs 0.798) but it is narrow, and all 5 "unanswerable" questions still scored above the current default floor (0.45) — in every case it was the LLM's own answerability judgement downstream, not the numeric floor, that produced the correct `UNANSWERED`. With only one chunk for the whole document, every question is scored against the same embedding, so this sample has weak discriminative power and likely does not generalize to a multi-chunk, multi-document corpus. **P11 recommendation:** do not set the floor from this sample alone; re-measure against the richer P1 test dataset (multiple documents, realistic chunk counts) before changing the 0.45 default.
 
 **T5 — Isolation:** all 6 checks pass — org B's assistant cannot answer from org A's PDF (`UNANSWERED`, no references); org A's assistant cannot answer from org B's PDF (`UNANSWERED`); assistant token on `/api/documents` → 401; org B reading org A's document by id → 404; regenerated token's predecessor → 401 `ASSISTANT_TOKEN_INVALID`; `/data/pdf-files/` → 401, never a file.
+
+### 1.6 P1 — sample-data/ (2026-12-06)
+
+`sample-data/` holds: 2 orgs × 3 PDFs each (`riverside-university/`, `northwind-corp/`, written for this project via a small PDFBox generator, not copied from anywhere), `questions.json` (12 questions with expected outcomes/pages, exceeding every brief §18 minimum — see its `minimumsMet`), `seed.ps1` (registers both orgs, uploads the PDFs, waits for `READY`, prints assistant tokens), and a README.
+
+`seed.ps1` was run end-to-end against the live backend: both orgs registered, all 6 PDFs reached `READY` (1 chunk each, as expected for documents this short), assistant tokens issued. Spot-checked 3 of the 12 questions live (the ones using new PDF content/paths not already exercised in T1–T5):
+
+- **Q3** (Riverside, "which scholarship fits a 300000-income student") → correct answer (`need-based`, right citation), but took the `rag` path, not a `CHOICE` decision — the LLM judged it directly answerable from the stated threshold. `questions.json` records this as the observed path rather than a fixed expectation.
+- **Q10** (Northwind, 2-week international remote work with approval) → correct (`ELIGIBLE`, cited `Remote_Work_Policy.pdf` p.1), but the LLM extracted duration as the string `"2 weeks"` rather than a number, so both decisions (`travel_duration_ok`, `manager_approval_ok`) went through the `system1` adapter instead of the deterministic rule adapter; retrieval for each also pulled one stray chunk from the org's other PDFs (shared vocabulary in a 1-chunk-per-doc corpus) without affecting the final citation.
+- **Q11** (Northwind, ₹8000 dinner without pre-approval) → correct (not reimbursable, right citation), again via `rag` rather than a rule decision.
+
+Not a bug in any of the three: the final answer and citation were correct every time; only the internal path varied from what the question's category label would suggest. `questions.json`'s `note` fields record this so a future run landing on a different internal path isn't mistaken for a regression. The remaining 9 questions reuse patterns already live-tested in §1.5 (T2) and were not re-run.
 
 ---
 
@@ -431,4 +443,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5) → P1 → P2 → P3 + P4 → P11 (re-measure against P1's dataset) → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6) → P2 → P3 + P4 → P11 (re-measure against P1's dataset) → P5–P9 packaging.
