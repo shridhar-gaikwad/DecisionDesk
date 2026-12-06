@@ -41,7 +41,7 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 | # | Item | Brief § | Notes |
 |---|---|---|---|
 | P1 | **Test data:** 2 orgs, 2–3 PDFs each, 10+ questions (direct, policy, procedural, comparison, ≥ 2 multi-condition, ≥ 1 multi-decision, ≥ 1 not in the knowledge base) with expected outcomes | 10, 15A, 18 | ✅ Done — see §1.6. Goes in `sample-data/` |
-| P2 | **Isolation check script:** two orgs, cross-org questions, assistant token on admin APIs, other org's document id, old token after regenerate | 11 ("explicitly test isolation") | Mandatory. A runnable script, not unit tests |
+| P2 | **Isolation check script:** two orgs, cross-org questions, assistant token on admin APIs, other org's document id, old token after regenerate | 11 ("explicitly test isolation") | ✅ Done — see §1.7. `scripts/isolation-check.ps1` |
 | P3 | **Trace only in demo mode:** return the trace only when the assistant's `demoMode` is on; show it under each answer in the chat page | 16 (video) | `demoMode` already exists on the assistant |
 | P4 | Skip the plan step when the org has no READY documents | — | Saves one LLM call |
 | P5 | `.env.example` with every variable | 15A | Mandatory |
@@ -119,6 +119,39 @@ Run with: host Ollama (`qwen3:8b`, `nomic-embed-text`), Laya in Docker (`laya-rl
 - **Q11** (Northwind, ₹8000 dinner without pre-approval) → correct (not reimbursable, right citation), again via `rag` rather than a rule decision.
 
 Not a bug in any of the three: the final answer and citation were correct every time; only the internal path varied from what the question's category label would suggest. `questions.json`'s `note` fields record this so a future run landing on a different internal path isn't mistaken for a regression. The remaining 9 questions reuse patterns already live-tested in §1.5 (T2) and were not re-run.
+
+### 1.7 P2 — scripts/isolation-check.ps1 (2026-12-06)
+
+A runnable PowerShell script (not unit tests, per the brief). Each run registers two fresh throwaway orgs
+(unique email per run, no manual cleanup needed), uploads one `sample-data/` PDF to each, waits for `READY`,
+then runs 6 checks and exits non-zero if any fail:
+
+1. Org A's assistant asked a question whose topic exists only in org B's document → no reference to org B's document.
+2. Same, reversed.
+3. An assistant token (not a JWT) called against an admin API (`GET /api/documents`) → 401.
+4. Org A's JWT reading org B's document by id → 404.
+5. Regenerating org A's token, then using the old one → 401 `ASSISTANT_TOKEN_INVALID`.
+6. Requesting an uploaded PDF's path directly (`/data/pdf-files/...`) → never a 200.
+
+All 6 pass. Two things found and fixed while building it (both in the script, not the backend):
+
+- The two orgs' PDFs were first both leave policies (reusing `sample-data`'s Student_Leave_Policy.pdf /
+  Employee_Leave_Policy.pdf pair). Since both cover nearly the same topics (annual leave, sick leave, how to
+  request leave), asking org A about a "HR portal" leave-request question got correctly answered from org A's
+  *own* analogous content — not a leak, but not a clean test either. Switched checks 1–2 to a pair of PDFs with
+  genuinely disjoint topics (`Scholarship_Rules.pdf` for org A, `Remote_Work_Policy.pdf` for org B), so the
+  cross-org question has no answer anywhere in the asking org's own document.
+- Check 1's pass condition originally required `outcome=UNANSWERED`. With the disjoint-topic PDFs it instead
+  came back `NEEDS_REVIEW` (still correctly citing only org A's own `Scholarship_Rules.pdf`, never org B's
+  document). The question ("Can I work from another country...") is decision-shaped, so org A's pipeline
+  attempted a verdict against its own (irrelevant) content instead of falling back to a plain `UNANSWERED`.
+  That is a retrieval-quality/calibration question for the decision path — related to P11's similarity-floor
+  work, since T4 only measured the floor on the plain RAG path — not a tenant-isolation leak: no org B content
+  was referenced. The check's pass condition now tests the actual isolation guarantee (no reference to the
+  other org's document) rather than a specific outcome label. Worth a look when P11 is revisited.
+- PowerShell 5.1's `$_.ErrorDetails.Message` is empty for an `application/problem+json` error body (confirmed:
+  the raw response stream does contain `"code":"ASSISTANT_TOKEN_INVALID"`); the script reads the raw stream
+  itself (`Get-ErrorCode`) instead of relying on `ErrorDetails`.
 
 ---
 
@@ -443,4 +476,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6) → P2 → P3 + P4 → P11 (re-measure against P1's dataset) → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7) → P3 + P4 → P11 (re-measure against P1's dataset; also recheck the decision-path gap noted in §1.7) → P5–P9 packaging.
