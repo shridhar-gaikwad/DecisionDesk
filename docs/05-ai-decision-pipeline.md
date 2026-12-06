@@ -21,23 +21,22 @@ Source: plan §8, §9, §5.5, §5.6. Labels: see [01-requirements](01-requiremen
 ```mermaid
 sequenceDiagram
   actor Visitor
-  participant GW as api-gateway
-  participant AS as assistant-service
+  participant AS as assistant.AskService
   participant LLM as Ollama (qwen3:8b)
-  participant KS as knowledge-service
-  participant DS as decision-service
-  Visitor->>GW: POST /api/ask (token, question)
-  GW->>AS: forward (rate limit per token and IP)
+  participant KS as knowledge.RetrievalService
+  participant DS as decision.DecisionPipeline
+  Visitor->>AS: POST /api/ask (token, question)
+  Note over AS: rate limit per token and IP (in-process)
   AS->>AS: SHA-256(token) → ACTIVE assistant → orgId
   AS->>LLM: understand: type, facts, search queries, typed decisions (JSON schema)
   AS->>AS: validate plan, else fall back to plain RAG
-  AS->>KS: POST /internal/retrieve (orgId, queries)
+  AS->>KS: retrieve(orgId, queries) — in-process call
   KS-->>AS: top-k chunks with document + page
   alt no chunk above the similarity floor
     AS-->>Visitor: not in the knowledge base (UNANSWERED)
   else relevant chunks found
     opt decisions required
-      AS->>DS: POST /internal/decisions/evaluate (compact state per decision)
+      AS->>DS: evaluate(decisions) — in-process call (compact state per decision)
       DS-->>AS: decision results (value, confidence, status)
       AS->>AS: CombinationEngine → verdict + reasons
     end
@@ -51,6 +50,11 @@ sequenceDiagram
 Source: [diagrams/ask-flow.mmd](diagrams/ask-flow.mmd)
 
 Order note [R]: the brief's diagram retrieves before understanding [E §5]. We understand first, so the LLM can rewrite the question into better search queries and we can retrieve per sub-question. The brief allows this ("exact architecture is up to the candidate"); the README states it.
+
+**As built:** `assistant`, `knowledge` and `decision` are packages in one Spring Boot process
+([ADR-0007](adr/0007-single-module-app.md)), not separate services — "calls" between them above are direct,
+synchronous Java method calls (`AskService` holds injected references to `RetrievalService` and
+`DecisionPipeline`), not HTTP. There is no gateway and no `/internal/**` routes.
 
 ## 1. Understand (LLM)
 
@@ -78,7 +82,7 @@ One `qwen3:8b` call, JSON-schema output via Spring AI `.entity(QuestionPlan.clas
 | Thinking | Off (`think: false`, or `/no_think` in the prompt); strip any `<think>…</think>` before parsing | Faster, valid JSON, and the brief says not to expose private chain-of-thought [E §16] |
 | Temperature | 0 (understand), 0.2 (explain) | Repeatable plans |
 | `num_ctx` | 8192 | Ollama's default window silently truncates long prompts |
-| Prompts | Versioned files in `assistant-service/src/main/resources/prompts/`, with synthetic few-shot examples | Reviewable; no real org content in prompts |
+| Prompts | **As built**: inline Java text blocks (e.g. `QuestionPlanner.SYSTEM_PROMPT`), not separate versioned files, with synthetic few-shot examples | Reviewable; no real org content in prompts |
 
 **Plan validation (Java)** [R]. Reject the plan when: a decision type is unknown; more than 6 decisions; choice options outside 2–10; score levels outside 3–5 or not distinct; the combine expression references an unknown key; a decision bundles two conditions ("year 2 **and** GPA ≥ 3.5"); a fact is not present in the question text. On rejection, retry once with the validation errors, then fall back to the plain RAG path.
 
@@ -98,14 +102,12 @@ Question type is a **Classification** decision. Run it on System 1 (choice over 
 
 Each search query retrieves its top 1–2 chunks with the org filter ([04-knowledge-rag](04-knowledge-rag.md)). The decision keeps its `SourceRef`s, so citations later point to the clause that drove it.
 
-## 4. Decide (decision-service)
+## 4. Decide (decision pipeline)
 
 ```mermaid
 flowchart LR
-  R["EvaluateRequest<br/>orgId + decisions"] --> V{"Valid types<br/>and sizes?"}
-  V -->|no| E["422 DECISION_INVALID"]
-  V -->|yes| M{"Missing fact or<br/>no policy clause?"}
-  M -->|yes| UK["status UNKNOWN<br/>(not sent to a model)"]
+  R["QuestionPlan<br/>orgId + decisions"] --> M{"Missing fact, or<br/>no policy clause<br/>retrieved?"}
+  M -->|yes| MF["status MISSING_FACT /<br/>NO_POLICY<br/>(not sent to a model)"]
   M -->|no| P[Route by adapter]
   P --> RULE["Rule adapter<br/>numeric comparisons"]
   P --> S1["System 1 adapter<br/>parallel calls to Laya"]
@@ -118,7 +120,7 @@ flowchart LR
   OK --> OUT[DecisionResult list]
   U --> OUT
   F --> OUT
-  UK --> OUT
+  MF --> OUT
 ```
 
 Source: [diagrams/decision-flow.mmd](diagrams/decision-flow.mmd)
@@ -251,7 +253,9 @@ sealed interface Expr permits AllOf, AnyOf, Not, Equals, NotEquals, In, ScoreAtL
 
 ## Decision trace (demo mode) [R]
 
-Returned with `includeTrace=true` only when the assistant has demo mode on; always stored in `decision_trace`:
+Returned with `includeTrace=true` only when the assistant has demo mode on. **Not persisted**: `DecisionTrace` is
+built fresh for the one request and returned in that response only; there is no `decision_trace` table (see
+[06-database](06-database.md)) and no way to look a past trace up later. It carries:
 
 - question type (System 1 label + LLM cross-check);
 - per decision: key, type, adapter (`laya:<checkpoint>` or `rule`), input clause excerpt + facts, value, confidence, status, latency;

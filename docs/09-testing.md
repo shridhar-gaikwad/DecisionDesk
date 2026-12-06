@@ -2,6 +2,21 @@
 
 Source: plan §13. Labels: see [01-requirements](01-requirements.md#labels).
 
+**Status (2026-12-06): this was the test plan; it was not built.** `src/test/java` holds only the default
+Spring Boot smoke test (`DecisionDeskApplicationTests`) that checks the context loads — none of the unit,
+repository, integration, adapter or isolation test classes named below exist, there is no GitHub Actions
+workflow, and `docs/eval-results.md` was never generated. This section is kept as the original plan (useful as a
+record of what *should* exist and why), not as a description of what's in the repo.
+
+What verification actually happened instead, done manually and with scripts rather than `mvn verify`:
+
+| What the plan asked for | What was actually done | Where |
+|---|---|---|
+| `TenantIsolationIT` (T1–T15) | `scripts/isolation-check.ps1`, a runnable PowerShell script covering the isolation guarantee (not every T-scenario by number) against two real, running organizations | [docs/STATUS-AND-RUNBOOK.md §1.7](STATUS-AND-RUNBOOK.md) |
+| `LiveEvaluationIT` (Q1–Q12, recall@6, similarity calibration) | `sample-data/` (real PDFs + `questions.json`) seeded against a running instance and spot-checked by hand; a live similarity measurement over 10 questions to set `RAG_SIMILARITY_FLOOR` | [§1.6](STATUS-AND-RUNBOOK.md), [§1.9](STATUS-AND-RUNBOOK.md) |
+| `AskFlowIT` (trace gating, demo mode) | Live `curl`/browser checks of `/api/ask` with `includeTrace` on and off, demo mode on and off | [§1.8](STATUS-AND-RUNBOOK.md) |
+| Everything else below (`CombinationEngineTest`, `ChunkerTest`, `DocumentProcessingIT`, `AssistantTokenIT`, `SystemOneAdapterTest`, `ErrorHandlingIT`, CI) | Not run in any automated or manual form beyond ordinary development use | — |
+
 Test the deterministic parts thoroughly, stub the AI parts so tests are repeatable, then run one small recorded evaluation against the real local models. The tenant isolation suite is the one the brief explicitly demands [E §11].
 
 ## Test layers
@@ -40,7 +55,7 @@ Set-up: **Org A "Riverside University"** and **Org B "Northwind Corp"**. Both ha
 | T12 | Same PDF uploaded by A and B | Both succeed (dedup is per org) |
 | T13 | Delete A's document | B's chunk count unchanged |
 | T14 | Usage stats for A | Count only A's questions |
-| T15 | Call `/internal/retrieve` from outside the private network, or without the internal key | Not reachable, or 401 `INTERNAL_KEY_INVALID` |
+| T15 | — | **Not applicable as built**: there is no `/internal/retrieve` endpoint to call from outside — retrieval is an in-process method call, not a network-reachable route ([ADR-0007](adr/0007-single-module-app.md)) |
 
 ## Decision-logic scenarios — `CombinationEngineTest`
 
@@ -59,7 +74,9 @@ Set-up: **Org A "Riverside University"** and **Org B "Northwind Corp"**. Both ha
 
 ## Test data [E §18]
 
-`test-data/` holds the PDFs (written by us, 2–5 pages each), `questions.json` with expected outcomes and pages, and a seed script that registers both orgs, uploads the PDFs and prints the assistant URLs.
+`sample-data/` (named `test-data/` in the original plan) holds the PDFs (written by us, 2–5 pages each),
+`questions.json` with expected outcomes and pages, and `seed.ps1`, a PowerShell seed script that registers both
+orgs, uploads the PDFs and prints the assistant URLs.
 
 | Org | PDFs |
 |---|---|
@@ -93,4 +110,5 @@ Classification runs on every question and routes it (see [05-ai-decision-pipelin
 
 ## CI [R]
 
-A GitHub Actions workflow on `dev` pushes and pull requests: `mvn -B verify` on Java 25 (Testcontainers uses the runner's Docker). The live suite is manual only, because it needs the model runtimes.
+Planned: a GitHub Actions workflow on `dev` pushes and pull requests (`mvn -B verify` on Java 25, Testcontainers
+using the runner's Docker). **Not built** — there is no `.github/` directory in this repo.

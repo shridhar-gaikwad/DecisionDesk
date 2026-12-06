@@ -4,7 +4,6 @@ erDiagram
   DOCUMENT ||--o{ DOCUMENT_CHUNK : "split into"
   ORGANIZATION ||--|| ASSISTANT : has
   ASSISTANT ||--o{ QUESTION_LOG : receives
-  QUESTION_LOG ||--o{ DECISION_TRACE : records
 
   ORGANIZATION {
     uuid id PK
@@ -22,7 +21,7 @@ erDiagram
   }
   DOCUMENT {
     uuid id PK
-    uuid organization_id "logical ref"
+    uuid organization_id "not a FK, by design"
     string original_filename
     string storage_path
     bigint size_bytes
@@ -35,7 +34,7 @@ erDiagram
   }
   DOCUMENT_CHUNK {
     uuid id PK
-    uuid organization_id "denormalised"
+    uuid organization_id "not a FK, by design"
     uuid document_id FK
     int page_number
     int chunk_index
@@ -46,7 +45,7 @@ erDiagram
   }
   ASSISTANT {
     uuid id PK
-    uuid organization_id UK "logical ref"
+    uuid organization_id FK, UK
     string display_name
     string welcome_message
     string token_hash UK
@@ -56,22 +55,12 @@ erDiagram
   }
   QUESTION_LOG {
     uuid id PK
-    uuid organization_id
+    uuid organization_id FK
     uuid assistant_id FK
     string question_type
     string outcome
     jsonb citations
+    double best_similarity
     int latency_ms
     timestamptz created_at
-  }
-  DECISION_TRACE {
-    uuid id PK
-    uuid question_log_id FK
-    uuid organization_id
-    string decision_key
-    string decision_type
-    string adapter
-    jsonb result
-    double confidence
-    string status
   }

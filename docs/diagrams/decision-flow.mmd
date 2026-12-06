@@ -1,8 +1,6 @@
 flowchart LR
-  R["EvaluateRequest<br/>orgId + decisions"] --> V{"Valid types<br/>and sizes?"}
-  V -->|no| E["422 DECISION_INVALID"]
-  V -->|yes| M{"Missing fact or<br/>no policy clause?"}
-  M -->|yes| UK["status UNKNOWN<br/>(not sent to a model)"]
+  R["QuestionPlan<br/>orgId + decisions"] --> M{"Missing fact, or<br/>no policy clause<br/>retrieved?"}
+  M -->|yes| MF["status MISSING_FACT /<br/>NO_POLICY<br/>(not sent to a model)"]
   M -->|no| P[Route by adapter]
   P --> RULE["Rule adapter<br/>numeric comparisons"]
   P --> S1["System 1 adapter<br/>parallel calls to Laya"]
@@ -15,4 +13,4 @@ flowchart LR
   OK --> OUT[DecisionResult list]
   U --> OUT
   F --> OUT
-  UK --> OUT
+  MF --> OUT

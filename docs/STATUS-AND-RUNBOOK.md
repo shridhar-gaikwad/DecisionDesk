@@ -4,7 +4,7 @@ This page is the working checklist. It lists what is built and what is still pen
 (`AI_Knowledge_Decision_Assistant_Assignment.pdf`), what still needs a test run, and the exact commands to build,
 run and verify everything on a CPU-only Windows machine.
 
-Last updated: 2026-12-06 (P5–P9 packaging) · backend `dev` at `b8d7d07` · frontend `dev`.
+Last updated: 2026-12-06 (doc-consistency audit) · backend `dev` at `b89a6e9` · frontend `dev`.
 
 ---
 
@@ -235,6 +235,58 @@ this one still is.
   `service-interaction` and `deployment` Mermaid diagrams to match. `docs/07-api.md` and `docs/08-security.md`
   were read for accuracy but not rewritten (out of scope here); `07-api.md` still lists a `PUT /api/documents/{id}`
   replace endpoint that was never built (see Known limitations) — worth fixing in a later pass.
+
+### 1.11 Doc-consistency audit (2026-12-06)
+
+User asked to verify all docs match the as-built system, no mismatches. Checked every doc and ADR against the
+actual code (grep/read, not assumption) and fixed what didn't match:
+
+- **Biggest finding**: `docs/09-testing.md` described ~16 automated test classes, a GitHub Actions CI workflow
+  and `docs/eval-results.md` — none of it exists. `src/test/java` holds only the default Spring Boot smoke test.
+  Added a prominent status note there (and in `01-requirements.md`'s traceability table) saying so plainly, and
+  a table mapping each planned automated check to what was actually done instead (manual/scripted verification,
+  already logged in §1.5–§1.10 above). Also fixed 07-api.md's own "Tests" claim in the earlier P6 README pass is
+  not present — confirmed the rewritten README never claimed a test suite.
+- **`decision_trace` table doesn't exist**: `DecisionTrace` is a Java record built fresh per request and returned
+  only when `includeTrace=true` and demo mode is on — never persisted. `docs/06-database.md`,
+  `docs/05-ai-decision-pipeline.md` and `docs/03-multi-tenancy.md` all previously claimed it was stored; fixed,
+  and the ER diagram (`docs/diagrams/er-diagram.mmd`) no longer shows it.
+- **Schema reality**: confirmed via the Flyway migrations and `application.yml` that the build uses one schema
+  (`decisiondesk`) and one DB role, and that `document`/`document_chunk.organization_id` are plain columns with
+  no FK (by design) while `app_user`/`assistant`/`question_log` do have a real FK to `organization`. Rewrote
+  `06-database.md`'s layout, entity table, DDL and bootstrap sections to match; this is the same reality
+  [ADR-0002](adr/0002-pgvector.md)'s amendment already described, just not yet reflected in 06's own body text.
+- **Hybrid search is actually built** (`ChunkSearchRepository`: vector + full-text branches, fused with
+  Reciprocal Rank Fusion) — `04-knowledge-rag.md` undersold it as "ships if time allows", and the P6 README
+  pass had wrongly listed it as a cut known limitation. Both fixed; FR-25 in `01-requirements.md` marked built.
+- **The real `/api/ask` response shape** (checked against `AskController.AskResponse` and `DecisionTrace` in
+  code) has no top-level `decision`/`verdict`/`confidence` field — the verdict lives inside `trace`, which is
+  omitted entirely (not `null`) when not requested. `07-api.md`'s example was wrong; rewritten to match the
+  real record shape.
+- **The real `ErrorCode` enum** (`common.web.ErrorCode`) doesn't match the documented error-code table: real
+  name is `INVALID_CREDENTIALS` not `AUTH_INVALID_CREDENTIALS`; `DECISION_MODEL_UNAVAILABLE`, `DECISION_INVALID`
+  and `INTERNAL_KEY_INVALID` don't exist (System 1 failure is a 200 `NEEDS_REVIEW`, not an HTTP error code; the
+  other two belonged to the never-built `/internal/**` routes); `DOCUMENT_STATE_CONFLICT`, `ACCESS_DENIED`,
+  `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNSUPPORTED_MEDIA_TYPE`, `REQUEST_FAILED`, `INTERNAL_ERROR` exist but
+  weren't documented. `07-api.md`'s table rewritten against the real enum.
+- **No login rate limiting**: only `/api/ask` has one (`AskRateLimiter`); `08-security.md` claimed a login rate
+  limit "at the gateway" that was never built (no gateway, and nothing rate-limits `/api/auth/login`). Fixed.
+- **No CORS configuration exists, and (checked) none is needed**: the dashboard is same-origin (served by the
+  app itself) and the widget's `fetch` call runs inside the `/a/{token}` iframe — same origin as the backend
+  that served it, not the external page embedding the iframe. `08-security.md`'s CORS row rewritten to explain
+  this instead of describing a gateway-origin allow-list that was never built.
+- **Response headers**: checked `SecurityConfig` and `ChatPageController` directly. The admin/dashboard chain
+  gets only Spring Security's own defaults (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`) — no
+  custom CSP or Referrer-Policy as the doc claimed. `/a/{token}` does set an explicit CSP, Referrer-Policy,
+  nosniff and `Cache-Control: no-store` — copied the real policy string into the doc verbatim.
+- Smaller fixes: `02-architecture.md`'s and `05-ai-decision-pipeline.md`'s ask-flow/decision-flow Mermaid
+  diagrams (and their `docs/diagrams/*.mmd` sources) still showed `api-gateway`/`*-service` boxes and
+  `/internal/**` calls; redrawn as in-process module calls. `03-multi-tenancy.md`'s tenant-propagation row and
+  RLS sketch referenced `X-Internal-Key` and schema-qualified table names; fixed. Prompts are inline Java text
+  blocks (`QuestionPlanner.SYSTEM_PROMPT`), not files under a `prompts/` folder as documented. Test data lives in
+  `sample-data/`, not `test-data/` as named throughout the original plan docs.
+- **Not touched** (same scope call as §1.10): ADR-0003–0006 keep a few stray `*-service` prose mentions; left as
+  minor, since their actual decisions are still accurate.
 
 ---
 

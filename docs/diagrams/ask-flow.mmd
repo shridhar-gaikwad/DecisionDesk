@@ -1,22 +1,21 @@
 sequenceDiagram
   actor Visitor
-  participant GW as api-gateway
-  participant AS as assistant-service
+  participant AS as assistant.AskService
   participant LLM as Ollama (qwen3:8b)
-  participant KS as knowledge-service
-  participant DS as decision-service
-  Visitor->>GW: POST /api/ask (token, question)
-  GW->>AS: forward (rate limit per token and IP)
+  participant KS as knowledge.RetrievalService
+  participant DS as decision.DecisionPipeline
+  Visitor->>AS: POST /api/ask (token, question)
+  Note over AS: rate limit per token and IP (in-process)
   AS->>AS: SHA-256(token) → ACTIVE assistant → orgId
   AS->>LLM: understand: type, facts, search queries, typed decisions (JSON schema)
   AS->>AS: validate plan, else fall back to plain RAG
-  AS->>KS: POST /internal/retrieve (orgId, queries)
+  AS->>KS: retrieve(orgId, queries) — in-process call
   KS-->>AS: top-k chunks with document + page
   alt no chunk above the similarity floor
     AS-->>Visitor: not in the knowledge base (UNANSWERED)
   else relevant chunks found
     opt decisions required
-      AS->>DS: POST /internal/decisions/evaluate (compact state per decision)
+      AS->>DS: evaluate(decisions) — in-process call (compact state per decision)
       DS-->>AS: decision results (value, confidence, status)
       AS->>AS: CombinationEngine → verdict + reasons
     end

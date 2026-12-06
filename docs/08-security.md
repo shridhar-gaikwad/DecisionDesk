@@ -18,7 +18,7 @@ Admin APIs require auth · assistant tokens are validated server-side · private
 
 | Area | Threat | Mitigation in the MVP | Before demo? |
 |---|---|---|---|
-| Authentication | Brute-force login, weak passwords | BCrypt (cost 10–12); min password length 8; login rate limit at the gateway | Yes |
+| Authentication | Brute-force login, weak passwords | BCrypt (cost 10–12); min password length 8 | Yes (no login rate limit built — only `/api/ask` is rate-limited) |
 | Authorization | Assistant token used on admin APIs | Two `SecurityFilterChain`s by path; admin chain accepts only signed JWTs; test T8 proves 401 | Yes |
 | Tenant isolation | IDOR: guessing another org's document id | `findByIdAndOrganizationId`; UUIDs; 404 on miss; tests T1–T15 | Yes |
 | JWT | Forged or expired tokens, `alg: none` | Resource server with a fixed HS256 key (≥ 256-bit) from env; 1 h expiry; validate `iss`, `exp`; reject unsigned | Yes |
@@ -32,9 +32,9 @@ Admin APIs require auth · assistant tokens are validated server-side · private
 | Chain-of-thought exposure | `qwen3` thinking text reaching visitors | Thinking off; `<think>` blocks stripped; trace shows results, not reasoning [E §16] | Yes |
 | XSS in the widget | Answer text containing HTML/script | Render with `textContent` (or a strict sanitiser for Markdown); CSP on the widget page | Yes |
 | Clickjacking | Dashboard framed by an attacker | `X-Frame-Options: DENY` + `frame-ancestors 'none'` on the dashboard; only `/a/**` allows framing | Yes |
-| CORS | Arbitrary sites calling admin APIs | Admin APIs: CORS only for the dashboard origin. `/api/ask`: open CORS, no cookies (the token is the credential) | Yes |
-| API abuse | Bots flooding `/api/ask` to exhaust local model capacity | Gateway rate limit (e.g. 20 req/min per token and per IP, in-memory bucket); 1,000-char cap; per-org daily cap [R] | Basic |
-| Internal endpoints | `/internal/**` reached from outside | Not routed by the gateway; private Docker network; shared `X-Internal-Key` | Yes |
+| CORS | Arbitrary sites calling admin APIs | **No CORS config exists, and none is needed**: the dashboard is served same-origin by the app itself (not a separate origin), and the widget's `fetch('/api/ask')` call runs *inside* the `/a/{token}` iframe — same origin as the backend that served it — not from the external page that embeds the iframe. No cookies are used anywhere (JWT/token are sent explicitly), so there's no cross-origin credential to protect | Yes |
+| API abuse | Bots flooding `/api/ask` to exhaust local model capacity | In-app `AskRateLimiter` (per token and per IP, in-memory bucket, configurable via `ASK_RATE_LIMIT_PER_IP`/`_PER_TOKEN`); question length capped at 5,000 chars | Basic |
+| Internal endpoints | — | **Not applicable**: there is no `/internal/**` API. Module-to-module calls are in-process Java method calls in the same JVM ([ADR-0007](adr/0007-single-module-app.md)), so there's no network boundary for an outsider to reach | Yes |
 | Model runtimes | Ollama and `laya-serve` have no authentication | Never publish ports 11434 / 8000; reachable only on the private network | Yes |
 | Secrets | Keys in git | `.env` in `.gitignore`; `.env.example` with placeholders; gitleaks scan before submission | Yes |
 | Audit | No record of admin actions | Structured log events: login, upload, delete, token regenerate (`orgId`, `userId`, `traceId`); `question_log` for visitors | Should |
@@ -48,8 +48,8 @@ All models run locally (Ollama, Laya), so document text and questions never leav
 
 | Route | Headers |
 |---|---|
-| Dashboard and admin API | `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` |
-| `/a/{token}` (chat page) | `Content-Security-Policy: default-src 'self'; frame-ancestors *` (per-org allow-list later), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (keeps the token out of referrers) |
+| Dashboard and admin API | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` — Spring Security's own defaults on the admin filter chain, not custom-configured. No explicit `Content-Security-Policy` or `Referrer-Policy` is set on these routes as built |
+| `/a/{token}` (chat page) | Explicitly set in `ChatPageController`: `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors *` (any site may frame it — that's the point); `Referrer-Policy: no-referrer` (keeps the token out of referrers); `X-Content-Type-Options: nosniff`; `Cache-Control: no-store` |
 
 ## Production follow-ups (README "known limitations")
 

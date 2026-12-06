@@ -1,12 +1,10 @@
 sequenceDiagram
   actor Admin
-  participant GW as api-gateway
-  participant KS as knowledge-service
+  participant KS as knowledge.DocumentController
   participant FS as PDF volume
-  participant DB as Postgres (knowledge schema)
+  participant DB as Postgres (decisiondesk schema)
   participant OL as Ollama (nomic-embed-text)
-  Admin->>GW: POST /api/documents (PDF + JWT)
-  GW->>KS: forward (JWT checked, body size capped)
+  Admin->>KS: POST /api/documents (PDF + JWT)
   KS->>KS: check extension, MIME, magic bytes, size ≤ 10 MB
   KS->>KS: PDFBox: not encrypted, 1 to 20 pages
   KS->>DB: tx: lock org, count < 10, insert document PROCESSING
@@ -20,4 +18,4 @@ sequenceDiagram
   alt any step fails
     KS->>DB: status FAILED + error_code
   end
-  Admin->>GW: GET /api/documents (poll status)
+  Admin->>KS: GET /api/documents (poll status)

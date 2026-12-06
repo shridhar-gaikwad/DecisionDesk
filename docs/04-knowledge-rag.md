@@ -1,6 +1,6 @@
 # 04 — Knowledge base and RAG
 
-Source: plan §7, §3 (D7–D12, D15). Labels: see [01-requirements](01-requirements.md#labels). Owner: `knowledge-service` (ingestion, retrieval) and `assistant-service` (context, prompt, citations).
+Source: plan §7, §3 (D7–D12, D15). Labels: see [01-requirements](01-requirements.md#labels). Owner: `com.decisiondesk.knowledge` (ingestion, retrieval) and `com.decisiondesk.assistant` (context, prompt, citations) — packages in one module, not separate services ([ADR-0007](adr/0007-single-module-app.md)).
 
 Each PDF page becomes chunks that carry `organization_id`, `document_id`, `page_number`, text, a full-text vector and a 768-dim embedding. Answers can only cite chunks returned by an org-filtered query, so every reference is a real `File.pdf — Page N` [E §4, §9].
 
@@ -9,13 +9,11 @@ Each PDF page becomes chunks that carry `organization_id`, `document_id`, `page_
 ```mermaid
 sequenceDiagram
   actor Admin
-  participant GW as api-gateway
-  participant KS as knowledge-service
+  participant KS as knowledge.DocumentController
   participant FS as PDF volume
-  participant DB as Postgres (knowledge schema)
+  participant DB as Postgres (decisiondesk schema)
   participant OL as Ollama (nomic-embed-text)
-  Admin->>GW: POST /api/documents (PDF + JWT)
-  GW->>KS: forward (JWT checked, body size capped)
+  Admin->>KS: POST /api/documents (PDF + JWT)
   KS->>KS: check extension, MIME, magic bytes, size ≤ 10 MB
   KS->>KS: PDFBox: not encrypted, 1 to 20 pages
   KS->>DB: tx: lock org, count < 10, insert document PROCESSING
@@ -29,7 +27,7 @@ sequenceDiagram
   alt any step fails
     KS->>DB: status FAILED + error_code
   end
-  Admin->>GW: GET /api/documents (poll status)
+  Admin->>KS: GET /api/documents (poll status)
 ```
 
 Source: [diagrams/ingestion-flow.mmd](diagrams/ingestion-flow.mmd)
@@ -84,37 +82,46 @@ Chunks are written in the same transaction that sets `READY`, and reprocessing s
 
 Calibrating the floor [R]: for Q1–Q12, log the cosine similarity of the best relevant chunk and of the best chunk for the not-in-KB questions (Q8, Q12). Set the floor between the two distributions, then re-run the set. Record recall@6 (did the expected page appear?) in the README.
 
-## Retrieval SQL (sketch)
+## Retrieval SQL (as built)
 
-Vector-only ships first; full-text and fusion follow if time allows (FR-25) [R]. Both branches carry the tenant filter as a fixed clause [I].
+**Built, not deferred**: hybrid search (vector + full-text, fused with Reciprocal Rank Fusion) is implemented in
+`ChunkSearchRepository` — FR-25 ("Could") shipped. Both branches carry the tenant filter as a fixed clause [I].
 
 ```sql
 WITH vec AS (
-  SELECT id, 1 - (embedding <=> :queryEmbedding) AS similarity,
-         row_number() OVER (ORDER BY embedding <=> :queryEmbedding) AS rnk
-  FROM knowledge.document_chunk
-  WHERE organization_id = :orgId
-  ORDER BY embedding <=> :queryEmbedding
-  LIMIT 20
+    SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> :embedding) AS rnk
+    FROM document_chunk c
+    JOIN document d ON d.id = c.document_id AND d.organization_id = c.organization_id
+    WHERE c.organization_id = :orgId AND d.status = 'READY'
+    ORDER BY c.embedding <=> :embedding
+    LIMIT :candidates
 ),
 fts AS (
-  SELECT id, row_number() OVER (ORDER BY ts_rank(content_tsv, q) DESC) AS rnk
-  FROM knowledge.document_chunk, websearch_to_tsquery('english', :queryText) AS q
-  WHERE organization_id = :orgId AND content_tsv @@ q
-  ORDER BY ts_rank(content_tsv, q) DESC
-  LIMIT 20
+    SELECT c.id, row_number() OVER (ORDER BY ts_rank(c.content_tsv, q) DESC) AS rnk
+    FROM document_chunk c
+    JOIN document d ON d.id = c.document_id AND d.organization_id = c.organization_id,
+         websearch_to_tsquery('english', :queryText) AS q
+    WHERE c.organization_id = :orgId AND d.status = 'READY' AND c.content_tsv @@ q
+    ORDER BY ts_rank(c.content_tsv, q) DESC
+    LIMIT :candidates
 )
-SELECT c.id, c.document_id, c.page_number, c.content, v.similarity,
-       COALESCE(1.0 / (60 + v.rnk), 0) + COALESCE(1.0 / (60 + f.rnk), 0) AS rrf
-FROM knowledge.document_chunk c
+SELECT c.id, c.document_id, d.original_filename, c.page_number, c.chunk_index, c.content,
+       1 - (c.embedding <=> :embedding) AS similarity,
+       v.rnk AS vector_rank, f.rnk AS text_rank,
+       COALESCE(1.0 / (:rrfK + v.rnk), 0) + COALESCE(1.0 / (:rrfK + f.rnk), 0) AS rrf
+FROM document_chunk c
+JOIN document d ON d.id = c.document_id AND d.organization_id = c.organization_id
 LEFT JOIN vec v ON v.id = c.id
 LEFT JOIN fts f ON f.id = c.id
 WHERE c.organization_id = :orgId AND (v.id IS NOT NULL OR f.id IS NOT NULL)
-ORDER BY rrf DESC
-LIMIT :topK;
+ORDER BY rrf DESC, similarity DESC
+LIMIT :limit
 ```
 
-Run it with `JdbcClient` and named parameters, not Spring AI's `PgVectorStore`: explicit SQL keeps the tenant clause visible in review ([ADR-0002](adr/0002-pgvector.md)). The similarity floor applies to `similarity`; full-text-only hits with no vector rank are kept only if they also pass the System 1 sufficiency check [R].
+The real statement, `src/main/java/com/decisiondesk/knowledge/infrastructure/ChunkSearchRepository.java`. Run with
+`JdbcClient` and named parameters, not Spring AI's `PgVectorStore`: explicit SQL keeps the tenant clause visible
+in review ([ADR-0002](adr/0002-pgvector.md)). The similarity floor applies to `similarity`; full-text-only hits
+with no vector rank are kept only if they also pass the System 1 sufficiency check [R].
 
 ## Prompt context and Ollama settings
 
@@ -148,8 +155,8 @@ The final answer must not contradict the Java verdict (see [05-ai-decision-pipel
 | Corrupt / unreadable | PDFBox load fails | `PDF_INVALID` |
 | 11th document | Reject before storing | `DOCUMENT_LIMIT_REACHED` |
 | Embedding call fails | `FAILED` + `error_code`; `POST /api/documents/{id}/reprocess` retries | `DOCUMENT_PROCESSING_FAILED` |
-| Reprocess | Delete the document's chunks and re-run from the stored file; chunk swap in one transaction | — |
+| Reprocess | Delete the document's chunks and re-run from the stored file; chunk swap in one transaction; works on `FAILED` or `READY` | — |
 | Delete | Delete the row; chunks go by `ON DELETE CASCADE`; delete the file after commit | — |
-| Replace | `PUT /api/documents/{id}` keeps the slot: new file processed, old chunks swapped out when READY, so the KB is never empty mid-swap | — |
-| Delete or replace while `PROCESSING` | Allowed; the async task checks the document still exists before persisting and discards its work otherwise | — |
+| Replace | **Not built** (known limitation): there is no `PUT /api/documents/{id}`. Delete the document and upload a new one instead | — |
+| Delete while `PROCESSING` | Allowed; the async task checks the document still exists before persisting and discards its work otherwise | — |
 | Question during processing | Only READY documents have chunks, so only they are searched | — |

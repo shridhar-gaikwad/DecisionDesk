@@ -123,9 +123,9 @@ Details: [02-architecture](docs/02-architecture.md).
 - Each chunk is embedded with Ollama's `nomic-embed-text` (768 dimensions) and stored in `pgvector`, with an HNSW
   index and the tenant's `organization_id` as a plain indexed column, filtered in the same SQL statement as the
   similarity search — never a separate step that could be forgotten.
-- Retrieval is vector-only (no hybrid/full-text fusion — see Known limitations), top-k with a measured similarity
-  floor; below the floor the assistant says plainly that its knowledge base doesn't cover the question, without
-  ever calling the answer LLM.
+- Retrieval is hybrid: a vector branch (cosine similarity, HNSW) and a full-text branch (`websearch_to_tsquery`,
+  GIN), fused with Reciprocal Rank Fusion, top-k with a measured similarity floor; below the floor the assistant
+  says plainly that its knowledge base doesn't cover the question, without ever calling the answer LLM.
 
 Details: [04-knowledge-rag](docs/04-knowledge-rag.md).
 
@@ -212,11 +212,14 @@ Deliberately out of scope for this build, not oversights:
   understood, just whatever text PDFBox can pull from it.
 - **Replacing an uploaded document in place**: there's no "replace" endpoint — delete the document and upload a
   new one.
-- **Hybrid (vector + full-text) search**: retrieval is vector-only; the planned Reciprocal-Rank-Fusion hybrid
-  search was cut (see [04-knowledge-rag](docs/04-knowledge-rag.md)).
 - **Row-level security (RLS)**: tenant isolation is enforced in application code (every query filtered by
   `organization_id`, proven by `scripts/isolation-check.ps1`), not by Postgres RLS policies.
-- No refresh tokens, email verification, or per-org allowed embed domains — see
+- **Automated tests**: none were written (`src/test` holds only the default Spring Boot smoke test). Verification
+  was manual and scripted instead — `scripts/isolation-check.ps1` for tenant isolation, live spot-checks of
+  `sample-data/questions.json` against a running instance, and a live similarity-score measurement for the
+  retrieval floor. See [09-testing](docs/09-testing.md) for the test plan this would ideally follow, and
+  [docs/STATUS-AND-RUNBOOK.md](docs/STATUS-AND-RUNBOOK.md) for what was actually run.
+- No refresh tokens, email verification, login rate limiting, or per-org allowed embed domains — see
   [08-security](docs/08-security.md#production-follow-ups-readme-known-limitations) for the full production
   follow-up list.
 

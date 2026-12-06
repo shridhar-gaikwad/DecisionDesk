@@ -16,7 +16,9 @@ Each organization has exactly one isolated knowledge base and one assistant. Org
 | Schema per tenant | Strong | Medium-high: Hibernate multi-tenant provider, Flyway per schema | Many indexes | Rejected |
 | **Shared tables + `organization_id`** | Good when enforced in code + tests (+ RLS) | Low | One HNSW index; tenant filter in the same query | **Chosen** |
 
-Note: "one schema per service" [C] is about service data ownership, not tenancy. Inside each service schema, tenants share tables.
+Note: the build uses **one schema** (not one per service — [ADR-0007](adr/0007-single-module-app.md) amended
+[ADR-0002](adr/0002-pgvector.md)'s original per-service-schema decision). That was always a data-ownership
+concern, separate from tenancy either way: inside the one schema, tenants share tables.
 
 ## How the tenant is resolved
 
@@ -26,7 +28,7 @@ Note: "one schema per service" [C] is about service data ownership, not tenancy.
 | Validation | Signature + expiry at the gateway, and again in the service (resource server) | SHA-256 of the token looked up in `assistant` where `status = 'ACTIVE'` |
 | Tenant id | `org_id` claim of the signed JWT | `assistant.organization_id` from the lookup |
 | Holder | `TenantContext(orgId, principalId, principalType = ADMIN)` built by a security filter | `TenantContext(orgId, assistantId, principalType = ASSISTANT)` |
-| Propagation | Internal call body carries `orgId` + `X-Internal-Key`; trusted only on `/internal/**` | Same |
+| Propagation | `orgId` passed as a plain method argument (`TenantContext`) to `RetrievalService`/`DecisionPipeline` — an in-process call, no network boundary, no internal-auth header to check | Same |
 | Reaches | `/api/documents`, `/api/assistant`, `/api/usage`, `/api/me` | `/api/ask`, `/api/public/assistant/{token}`, `/a/{token}` only |
 
 `TenantContext` is passed as an **explicit method parameter** down to repositories [R]. Avoid `ThreadLocal`: ingestion and decisions run on virtual threads. If an implicit holder is ever needed, use Java 25 `ScopedValue`.
@@ -40,7 +42,7 @@ Note: "one schema per service" [C] is about service data ownership, not tenancy.
 | 1 | Authentication | Two Spring Security filter chains. Admin routes accept only signed JWTs. Visitor routes accept only the assistant token. An assistant token on an admin route fails because it is not a JWT | [E §11] |
 | 2 | Service | Every use case takes `TenantContext` as its first parameter. No method loads tenant data without it | [R] |
 | 3 | Repository | Spring Data methods are always `…AndOrganizationId(…)`. Vector/full-text SQL has `WHERE organization_id = :orgId` as a fixed part of the statement, never an optional filter | [I] |
-| 4 | Database (optional) | RLS on `document`, `document_chunk`, `question_log`, `decision_trace`: policy `organization_id = current_setting('app.org_id')::uuid`, set with `SET LOCAL` per transaction; app connects as a non-owner role | [R] |
+| 4 | Database (optional) | RLS on `document`, `document_chunk`, `question_log`: policy `organization_id = current_setting('app.org_id')::uuid`, set with `SET LOCAL` per transaction; app connects as a non-owner role | [R] |
 | 5 | Storage | Files under `{orgId}/{documentId}.pdf` on a volume no HTTP route serves. No download endpoint in the MVP | [E §11] |
 | 6 | AI | Only chunks retrieved under the org filter enter the LLM prompt and the System 1 state, so a prompt can never contain another org's data | [I] |
 | 7 | Tests | `TenantIsolationIT` (T1–T15 in [09-testing](09-testing.md)) runs on every build | [E §11] |
@@ -48,8 +50,8 @@ Note: "one schema per service" [C] is about service data ownership, not tenancy.
 RLS sketch [R]:
 
 ```sql
-ALTER TABLE knowledge.document_chunk ENABLE ROW LEVEL SECURITY;
-CREATE POLICY tenant_isolation ON knowledge.document_chunk
+ALTER TABLE document_chunk ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON document_chunk
   USING (organization_id = current_setting('app.org_id')::uuid);
 -- at the start of each transaction:
 SET LOCAL app.org_id = '<orgId from TenantContext>';
@@ -66,7 +68,7 @@ SET LOCAL app.org_id = '<orgId from TenantContext>';
 | Vector search | `document_chunk.organization_id`, denormalised from `document` so the vector query needs no join |
 | Assistant | One row per org (unique `organization_id`) |
 | Question log, usage | `question_log.organization_id`; `/api/usage` aggregates by org |
-| Decision traces | `decision_trace.organization_id` |
+| Decision traces | Not persisted at all (see [06-database](06-database.md)); built per-request from that request's own `orgId`-scoped retrieval, never stored or looked up across tenants |
 | Caches | Every cache key includes `orgId` (token cache, any retrieval cache) |
 
 ## Pitfalls to avoid

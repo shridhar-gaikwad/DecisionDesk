@@ -47,7 +47,7 @@ Grading weights [E §19]: AI Architecture 30% · Question Decomposition & Decisi
 | FR-22 | Decision trace visible in demo mode (stages, decisions, confidence, timings) | [R] supports the §16 video | Should |
 | FR-23 | Multi-turn chat memory | not required | Won't (MVP) |
 | FR-24 | Multiple users per org, invitations, roles | not required | Won't (MVP) |
-| FR-25 | Hybrid retrieval (vector + full-text, Reciprocal Rank Fusion) | [R] | Could |
+| FR-25 | Hybrid retrieval (vector + full-text, Reciprocal Rank Fusion) | [R] | Could — **built** |
 | FR-26 | PostgreSQL Row-Level Security as a second isolation wall | [R] | Could |
 | FR-27 | JS loader embed (`<script data-assistant=…>`) next to the iframe | [R] | Could |
 | FR-28 | System 1 sufficiency check: "do the retrieved sources answer this?" | [R] | Should |
@@ -123,26 +123,31 @@ Conversation handling [I]: each question is answered on its own. A `question_log
 | §13 Error handling | NFR-06, NFR-07, error table in [07-api](07-api.md) |
 | §15 – §18 Submission | README, `.env.example`, Flyway, test data, video |
 
-### Requirement → service → API → verification
+### Requirement → module → API → verification
 
-| ID | Service | API | Verified by |
+**As built, no automated test suite exists** (see [09-testing](09-testing.md) for why and what was done
+instead). The "Verified by" column below is the *original plan*; where something was actually checked this
+session, it was checked manually or with `scripts/isolation-check.ps1` — see
+[docs/STATUS-AND-RUNBOOK.md](STATUS-AND-RUNBOOK.md) for what was actually run and when.
+
+| ID | Module | API | Planned verification (not built) |
 |---|---|---|---|
-| FR-01, FR-02, FR-03 | identity-service | `/api/auth/register`, `/api/auth/login`, `/api/me` | `AuthIT` |
-| FR-04 | all | all | `TenantIsolationIT` (T1–T15) |
-| FR-05, FR-06, FR-07 | knowledge-service | `/api/documents/**` | `DocumentUploadIT`, T2–T4, T12, T13 |
-| FR-08 | knowledge-service | async pipeline | `DocumentProcessingIT`, `ChunkerTest` |
-| FR-09, FR-10, FR-11 | assistant-service | `/api/assistant/**` | `AssistantTokenIT`, T11 |
-| FR-12 | assistant-service + frontend | `/a/{token}`, `/api/public/assistant/{token}` | E2E script, manual demo |
-| FR-13 | assistant-service | `/api/ask` | `AskFlowIT` |
-| FR-14 | assistant-service | Ollama chat | `QuestionPlanValidatorTest`, live eval |
-| FR-15, FR-16 | decision-service | `/internal/decisions/evaluate` | `SystemOneAdapterTest`, `DecisionServiceIT`, live eval |
-| FR-17 | assistant-service | — | `CombinationEngineTest` |
-| FR-18 – FR-20 | assistant-service | `/api/ask` | `AskFlowIT`, Q1–Q12 live eval |
-| FR-21 | assistant-service | `/api/usage` | `UsageIT`, T14 |
-| FR-22 | assistant-service | `/api/ask` (`includeTrace`) | `AskFlowIT` |
-| FR-25 | knowledge-service | `/internal/retrieve` | `HybridSearchRepositoryIT`, recall table |
-| FR-26 | Postgres | — | `RlsIT` |
-| FR-28 | decision-service | `/internal/decisions/evaluate` | `AskFlowIT`, live eval |
+| FR-01, FR-02, FR-03 | identity | `/api/auth/register`, `/api/auth/login`, `/api/me` | `AuthIT` |
+| FR-04 | all | all | `TenantIsolationIT` (T1–T15) — partially covered live by `scripts/isolation-check.ps1` |
+| FR-05, FR-06, FR-07 | knowledge | `/api/documents/**` | `DocumentUploadIT`, T2–T4, T12, T13 |
+| FR-08 | knowledge | async pipeline | `DocumentProcessingIT`, `ChunkerTest` |
+| FR-09, FR-10, FR-11 | assistant | `/api/assistant/**` | `AssistantTokenIT`, T11 |
+| FR-12 | assistant + dashboard | `/a/{token}`, `/api/public/assistant/{token}` | E2E script, manual demo |
+| FR-13 | assistant | `/api/ask` | `AskFlowIT` |
+| FR-14 | assistant | Ollama chat | `QuestionPlanValidatorTest`, live eval |
+| FR-15, FR-16 | decision | in-process, called from `assistant` | `SystemOneAdapterTest`, `DecisionServiceIT`, live eval |
+| FR-17 | decision | — | `CombinationEngineTest` |
+| FR-18 – FR-20 | assistant | `/api/ask` | `AskFlowIT`, Q1–Q12 live eval |
+| FR-21 | assistant | `/api/usage` | `UsageIT`, T14 |
+| FR-22 | assistant | `/api/ask` (`includeTrace`) | `AskFlowIT` — manually verified live this session (STATUS-AND-RUNBOOK.md §1.8) |
+| FR-25 | knowledge | in-process, called from `assistant` | `HybridSearchRepositoryIT`, recall table — built, not re-verified by an automated test |
+| FR-26 | Postgres | — | `RlsIT` — not built at all (RLS itself is a known limitation) |
+| FR-28 | decision | in-process, called from `assistant` | `AskFlowIT`, live eval |
 
 ## Open questions for the company (plan §15.9)
 
