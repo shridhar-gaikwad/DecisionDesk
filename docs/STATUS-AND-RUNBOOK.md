@@ -50,7 +50,7 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 | P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | |
 | P9 | Align docs with the built single-app design (`02-architecture`, `PROGRESS.md`, ADR-0001) | 17, 19 | |
 | P10 | Adjust `SystemOneClient` to Laya's real request/response format | 6 | ✅ Done — see §1.5 |
-| P11 | Set the similarity-floor default from measured scores | 9 | ⏳ Measured in T4 (§1.5); not yet applied — narrow/overlapping sample, see note |
+| P11 | Set the similarity-floor default from measured scores | 9 | ✅ Done — see §1.9. `0.45` → `0.55` |
 
 ### 1.3 Known limitations (go in the README, not built)
 
@@ -174,6 +174,31 @@ short-circuits straight to `UNANSWERED` when an org has zero READY documents, sk
 call and the retrieval's embedding call entirely. Verified live: a freshly registered org with no documents
 answered in 253ms (vs. multi-second/multi-minute LLM-backed calls otherwise).
 
+### 1.9 P11 — similarity floor re-measured (2026-12-06)
+
+T4 (§1.5) warned its sample was too narrow to set the floor from: one document, one chunk, so every question
+scored against the same embedding. Re-measured against `sample-data/riverside-university/` (§1.6: 3 documents,
+multiple chunks, realistic corpus) — 5 answerable + 5 unanswerable questions, all correctly outcome `ANSWERED` /
+`UNANSWERED` either way (the LLM's downstream answerability judgment, not the floor, still decides correctness
+here — same as T4). `best_similarity` from `question_log`:
+
+- Answerable: `{0.733, 0.817, 0.823, 0.871, 0.891}`
+- Unanswerable: `{0.428, 0.460, 0.561, 0.561, 0.709}`
+
+Unlike T4, this is a genuine non-overlapping gap: the lowest answerable score (0.733) sits above the highest
+unanswerable score (0.709). The gap is still narrow (0.024) and only 10 samples, so setting the floor right at
+the edge of it (e.g. 0.70–0.72) would be overfitting to this one batch. Set it conservatively instead, well
+clear of every answerable score observed so far across both batches (15 samples, minimum 0.733):
+**`RAG_SIMILARITY_FLOOR` default changed from `0.45` to `0.55`** (`application.yml`). This is a pure latency/cost
+optimization, not a correctness change — the floor only decides whether the embedding call's own result skips
+the LLM generation call entirely; two of the five unanswerable questions here (`0.460`, `0.428`) now do, where
+previously only the lowest (`0.428`) did. The floor is shared by both the plain RAG path and the decision
+pipeline's per-decision retrieval (`RetrievalService.retrieve`, used by both `AskService` and `DecisionService`),
+so this also gives §1.7's decision-path gap (a no-match decision question returning `NEEDS_REVIEW` with a weak
+citation instead of a clean `UNANSWERED`) a little more protection, though it was not specifically re-tested here.
+A tighter floor (~0.70) remains possible later with a larger measured sample; not applied now given how thin
+this one still is.
+
 ---
 
 ## 2. Runbook (Windows, PowerShell, CPU-only)
@@ -271,7 +296,7 @@ $env:DECISION_PIPELINE_ENABLED = "true"
 | `OLLAMA_BASE_URL` | http://localhost:11434 | |
 | `OLLAMA_CHAT_MODEL` / `OLLAMA_EMBEDDING_MODEL` | qwen3:8b / nomic-embed-text | |
 | `OLLAMA_READ_TIMEOUT` / `OLLAMA_NUM_CTX` | 180s / 8192 | CPU: 300s / 4096 |
-| `RAG_TOP_K` / `RAG_SIMILARITY_FLOOR` | 6 / 0.45 | CPU: top-k 4 |
+| `RAG_TOP_K` / `RAG_SIMILARITY_FLOOR` | 6 / 0.55 | CPU: top-k 4. Floor measured in P11 (§1.9) |
 | `PDF_STORAGE_DIR` / `PDF_PROCESSING_CONCURRENCY` | ./data/pdf-files / 1 | |
 | `ASK_RATE_LIMIT_PER_IP` / `ASK_RATE_LIMIT_PER_TOKEN` | 10 / 60 | per minute |
 | `SYSTEM1_BASE_URL` / `SYSTEM1_MODEL` | http://localhost:8000 / empty | Laya |
@@ -497,4 +522,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8) → P11 (re-measure against P1's dataset; also recheck the decision-path gap noted in §1.7) → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8), P11 ✅ done (§1.9) → P5–P9 packaging.

@@ -154,7 +154,7 @@ decisiondesk:
     rrf-k: 60
     top-k: ${RAG_TOP_K:6}                     # passages sent to the LLM; 4 is faster on CPU
     top-k-multi-condition: 8
-    similarity-floor: ${RAG_SIMILARITY_FLOOR:0.45}   # placeholder: calibrate for nomic-embed-text (docs/04)
+    similarity-floor: ${RAG_SIMILARITY_FLOOR:0.55}   # measured P11 (docs/STATUS-AND-RUNBOOK.md §1.9): conservative, well below the lowest observed answerable score (0.733)
   knowledge:
     max-documents-per-org: 10
     max-pages-per-document: 20
