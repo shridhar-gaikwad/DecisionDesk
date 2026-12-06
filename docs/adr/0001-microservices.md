@@ -1,6 +1,6 @@
 # ADR-0001: Lean microservices behind one gateway
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0007](0007-single-module-app.md)
 - **Date:** 2026-12-03
 - **Label:** [C] Constraint (microservices); service boundaries [R]
 - **Plan reference:** §3 D1, D2; §5

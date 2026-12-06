@@ -1,19 +1,26 @@
 flowchart LR
   subgraph clients["Clients"]
-    D["Admin dashboard<br/>(React)"]
+    D["Admin dashboard<br/>(React, built and served by the app)"]
     W["Chat widget<br/>(iframe on an external site)"]
   end
-  D -->|JWT| G[api-gateway]
-  W -->|assistant token| G
-  G --> I[identity-service]
-  G --> K[knowledge-service]
-  G --> A[assistant-service]
-  A -->|"retrieve (orgId, queries)"| K
-  A -->|evaluate typed decisions| DS[decision-service]
+  subgraph app["Spring Boot app (one process)"]
+    SEC["Security: admin JWT chain + visitor token chain"]
+    ID["identity"]
+    K["knowledge"]
+    A["assistant"]
+    DEC["decision"]
+    A -->|"retrieve(orgId, queries)"| K
+    A -->|"evaluate typed decisions"| DEC
+  end
+  D -->|JWT| SEC
+  W -->|assistant token| SEC
+  SEC --> ID
+  SEC --> K
+  SEC --> A
   A -->|"understand / explain (chat)"| OL[("Ollama<br/>qwen3:8b + nomic-embed-text")]
   K -->|embeddings| OL
-  DS -->|"POST /v1/systemone"| S1[("Laya System 1<br/>laya-serve")]
-  I --> PG[("PostgreSQL + pgvector<br/>one schema per service")]
+  DEC -->|"POST /v1/systemone"| S1[("Laya System 1<br/>laya-serve")]
+  ID --> PG[("PostgreSQL + pgvector<br/>one schema: decisiondesk")]
   K --> PG
   A --> PG
   K --> FS[("PDF volume<br/>private, never served")]

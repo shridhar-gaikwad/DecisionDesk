@@ -4,7 +4,7 @@ This page is the working checklist. It lists what is built and what is still pen
 (`AI_Knowledge_Decision_Assistant_Assignment.pdf`), what still needs a test run, and the exact commands to build,
 run and verify everything on a CPU-only Windows machine.
 
-Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
+Last updated: 2026-12-06 (P5–P9 packaging) · backend `dev` at `b8d7d07` · frontend `dev`.
 
 ---
 
@@ -44,11 +44,11 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 | P2 | **Isolation check script:** two orgs, cross-org questions, assistant token on admin APIs, other org's document id, old token after regenerate | 11 ("explicitly test isolation") | ✅ Done — see §1.7. `scripts/isolation-check.ps1` |
 | P3 | **Trace only in demo mode:** return the trace only when the assistant's `demoMode` is on; show it under each answer in the chat page | 16 (video) | ✅ Done — see §1.8 |
 | P4 | Skip the plan step when the org has no READY documents | — | ✅ Done — see §1.8. Saves one LLM call |
-| P5 | `.env.example` with every variable | 15A | Mandatory |
-| P6 | README rewrite: setup, architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations | 15A, 17 | Mandatory. Current README describes the original microservices plan |
-| P7 | Docker Compose: Postgres + pgvector, Ollama (+ model pull), Laya, app | 15B | One-command run |
-| P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | |
-| P9 | Align docs with the built single-app design (`02-architecture`, `PROGRESS.md`, ADR-0001) | 17, 19 | |
+| P5 | `.env.example` with every variable | 15A | ✅ Done — see §1.10 |
+| P6 | README rewrite: setup, architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations | 15A, 17 | ✅ Done — see §1.10 |
+| P7 | Docker Compose: Postgres + pgvector, Ollama (+ model pull), Laya, app | 15B | ✅ Done — see §1.10 |
+| P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | Code done (SPA controller + security paths) — see §1.10. Wiring the built `dist/` in is blocked on a fresh `npm run build` in `DecisionDesk_FE` |
+| P9 | Align docs with the built single-app design (`02-architecture`, `PROGRESS.md`, ADR-0001) | 17, 19 | ✅ Done — see §1.10 |
 | P10 | Adjust `SystemOneClient` to Laya's real request/response format | 6 | ✅ Done — see §1.5 |
 | P11 | Set the similarity-floor default from measured scores | 9 | ✅ Done — see §1.9. `0.45` → `0.55` |
 
@@ -198,6 +198,41 @@ so this also gives §1.7's decision-path gap (a no-match decision question retur
 citation instead of a clean `UNANSWERED`) a little more protection, though it was not specifically re-tested here.
 A tighter floor (~0.70) remains possible later with a larger measured sample; not applied now given how thin
 this one still is.
+
+### 1.10 P5–P9 — packaging (2026-12-06)
+
+- **P5 (`.env.example`):** every variable `application.yml` reads, grouped (database, security, Ollama,
+  RAG/decision pipeline, PDF storage, rate limiting), with the three required-no-default secrets
+  (`DB_PASSWORD`, `JWT_SECRET`, `ASSISTANT_TOKEN_KEY`) called out and generation hints next to them.
+- **P7 (Docker Compose):** root `Dockerfile` (multi-stage: `eclipse-temurin:25-jdk` + `./mvnw package` to build,
+  `eclipse-temurin:25-jre` + `curl` to run as a non-root user) and root `docker-compose.yml` (`postgres`,
+  `ollama` + one-shot `ollama-init` model pull, `laya` built from `./scripts/spike/laya`, `app`). Reuses the
+  spike's fixed volume names (`decisiondesk-ollama-models`, `decisiondesk-laya-models`) so previously-downloaded
+  models aren't re-fetched. `docker build .` for the `app` image was run standalone and succeeded (`exit 0`);
+  a full `docker compose up` was **not** run, since the host's port 8080 was occupied by the locally-running
+  dev instance used throughout this session, and `docker volume ls` showed no `decisiondesk-ollama-models`
+  volume yet (Ollama has only ever been run natively here), so a first real run still needs to pull the ~6 GB
+  of models fresh. `docker compose config` was used instead to validate the file parses and resolves.
+- **P8 (dashboard, code side):** `DashboardSpaController` forwards `/login`, `/register`, `/documents`,
+  `/assistant`, `/usage` to `/index.html` (SPA fallback for direct navigation/refresh); `SecurityConfig`'s
+  `PUBLIC_PATHS` now also permits `/`, `/index.html`, `/assets/**` and those same five routes, so the dashboard
+  shell loads before there is a JWT to attach — the dashboard's own JS still attaches one to every `/api/...`
+  call it makes afterward. **Not done:** copying `DecisionDesk_FE`'s built `dist/` into
+  `src/main/resources/static/`. Its `dist/` is still the one from 2026-12-04, two commits behind; the user
+  chose to run `npm run build` themselves rather than have Claude find/use a Node toolchain. Once that's done,
+  copy `dist/*` into `static/` (not touching the existing `static/widget/`) and verify `/`, `/login`, etc. all
+  serve the dashboard and refresh correctly.
+- **P6 (README) and P9 (docs):** rewrote `README.md` (setup for both Docker Compose and local runs, the real
+  architecture diagram, knowledge base, AI architecture, security, endpoints, known limitations) and
+  `docs/02-architecture.md` and `docs/10-deployment.md` in full to describe the single-module build instead of
+  the planned microservices split; updated `docs/PROGRESS.md`'s status block and stage table (left the original
+  per-task checklists as a historical record rather than retrofitting ~80 checkboxes onto a build that took a
+  different path); added [ADR-0007](adr/0007-single-module-app.md) recording the collapse to one module (the
+  fallback [ADR-0001](adr/0001-microservices.md) reserved, now superseded by it) and a short amendment to
+  [ADR-0002](adr/0002-pgvector.md) (one schema/one role, not one per service); updated the `high-level-architecture`,
+  `service-interaction` and `deployment` Mermaid diagrams to match. `docs/07-api.md` and `docs/08-security.md`
+  were read for accuracy but not rewritten (out of scope here); `07-api.md` still lists a `PUT /api/documents/{id}`
+  replace endpoint that was never built (see Known limitations) — worth fixing in a later pass.
 
 ---
 
@@ -522,4 +557,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8), P11 ✅ done (§1.9) → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5), P1 ✅ done (§1.6), P2 ✅ done (§1.7), P3 + P4 ✅ done (§1.8), P11 ✅ done (§1.9), P5/P6/P7/P9 ✅ done (§1.10) → P8 finish: once `DecisionDesk_FE` is rebuilt (`npm run build`), copy `dist/*` into `src/main/resources/static/` and verify the dashboard serves and refreshes correctly at `/`, `/login`, `/documents`, `/assistant`, `/usage`.

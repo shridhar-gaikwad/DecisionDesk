@@ -1,0 +1,9 @@
+target/
+data/
+sample-data/
+docs/
+scripts/spike/
+.git/
+.idea/
+.claude/
+*.log

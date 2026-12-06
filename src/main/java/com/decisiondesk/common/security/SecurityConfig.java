@@ -32,7 +32,17 @@ public class SecurityConfig {
             "/v3/api-docs/**",
             "/swagger-ui.html",
             "/swagger-ui/**",
-            "/error"
+            "/error",
+            // Dashboard SPA (P8): the built shell and its client-side routes. The JS itself attaches the JWT
+            // to each /api/... call; the shell has to load before there is one to attach.
+            "/",
+            "/index.html",
+            "/assets/**",
+            "/login",
+            "/register",
+            "/documents",
+            "/assistant",
+            "/usage"
     };
 
     /** Visitor routes: the assistant token is checked by the endpoint itself; JWTs are not read here. */

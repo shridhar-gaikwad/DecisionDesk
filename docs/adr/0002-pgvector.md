@@ -31,3 +31,10 @@ The system needs relational data (orgs, users, document metadata, logs) and vect
 - **Negative:** one instance is a shared failure point (acceptable for an MVP, documented); HNSW applies the tenant filter after the index scan and can return fewer than k rows.
 - **Mitigations:** `hnsw.ef_search = 100`, `hnsw.iterative_scan` on pgvector 0.8+; at MVP scale an exact scan is fast anyway.
 - **Follow-ups:** changing the embedding model changes the dimension and requires re-embedding; `embedding_model` is stored per chunk to detect this.
+
+## Amendment (2026-12-06)
+
+[ADR-0007](0007-single-module-app.md) collapsed the services into one Spring Boot module, so "one schema and one
+DB role per service" no longer applies: the build uses **one schema** (`decisiondesk`) and **one DB role**, with
+one Flyway migration history. Everything else here (pgvector, HNSW, explicit `JdbcClient` SQL, the tenant filter
+in every query) is unchanged and still accurately describes the build.

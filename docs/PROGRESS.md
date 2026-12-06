@@ -2,6 +2,15 @@
 
 Single place to track where development stands. Every task has an ID (`M3.4`) so work can resume from an exact point.
 
+**Status note (2026-12-06):** the milestones below were written for the four-services-plus-gateway plan. The
+project took the Modulith fallback ADR-0001 reserved — one Spring Boot module instead of five deployables — and
+built it directly, feature by feature, rather than ticking these specific sub-tasks in order; see
+[ADR-0007](adr/0007-single-module-app.md). The **stage table's status column** below reflects what's actually
+done, by function, not a literal walk through every checkbox — ticking 80-odd boxes that assume a multi-module
+build that was never built would misrepresent the history more than it would clarify it. For day-to-day status,
+[docs/STATUS-AND-RUNBOOK.md](STATUS-AND-RUNBOOK.md) is the live tracker (what's built, what's tested, what's
+left); this file stays as the original milestone plan for comparison.
+
 ## How to resume
 
 Tell Claude, in a session opened on `E:\DecisionDesk` (branch `dev`):
@@ -16,12 +25,12 @@ Claude then reads this file, the docs linked from that milestone, and `git log`,
 
 | | |
 |---|---|
-| **Current stage** | **M0 — Environment and spikes** (in progress) |
-| **Next task** | M0.1 — install Docker with GPU support |
-| **Last completed** | M0.3 — spike scripts (2026-12-04, commit `5cb677b`) |
+| **Current stage** | Packaging (README, Docker Compose, docs) — functionally, M0–M9 are done |
+| **Next task** | P8 — wire the built React dashboard into `src/main/resources/static/` once rebuilt |
+| **Last completed** | P7 — root `Dockerfile` + `docker-compose.yml` for the full stack (2026-12-06) |
 | **Branch** | `dev` |
-| **Blockers** | None |
-| **Last updated** | 2026-12-04 |
+| **Blockers** | P8 needs a fresh `npm run build` in `DecisionDesk_FE` (stale `dist/`, two commits behind) |
+| **Last updated** | 2026-12-06 |
 
 ## Stages
 
@@ -29,17 +38,17 @@ Claude then reads this file, the docs linked from that milestone, and `git log`,
 |---|---|---|---|
 | S0 | Dev environment and repo | Done | — |
 | D | Documentation and design | Done | — |
-| M0 | Environment and spikes (System 1, Ollama, versions) | **In progress** | Day 1, first 2 h |
-| M1 | Project setup: multi-module, Compose, common | Not started | Day 1 |
-| M2 | Auth and organization | Not started | Day 1 |
-| M3 | Knowledge base and PDF upload | Not started | Day 1 |
-| M4 | PDF processing and embeddings | Not started | Day 2 |
-| M5 | RAG retrieval and grounding | Not started | Day 2 |
-| M6 | Assistant, token, embed, chat widget, usage | Not started | Day 2 |
-| M7 | System 1 decision service + LLM plan | Not started | Day 3 |
-| M8 | Decision types, combiner, trace | Not started | Day 3 |
-| M9 | Tests, security, test data, Compose polish | Not started | Day 3 |
-| M10 | Submission: README, eval results, demo video | Not started | Day 4 (half) |
+| M0 | Environment and spikes (System 1, Ollama, versions) | **Done** (as a single-module go/no-go, not multi-module) | Day 1, first 2 h |
+| M1 | Project setup: single module, Compose, common | **Done**, single-module instead of multi-module | Day 1 |
+| M2 | Auth and organization | **Done** | Day 1 |
+| M3 | Knowledge base and PDF upload | **Done** | Day 1 |
+| M4 | PDF processing and embeddings | **Done** | Day 2 |
+| M5 | RAG retrieval and grounding | **Done**; similarity floor calibrated in P11 (STATUS-AND-RUNBOOK.md §1.9) | Day 2 |
+| M6 | Assistant, token, embed, chat widget, usage | **Done** | Day 2 |
+| M7 | System 1 decision pipeline + LLM plan | **Done** (in-process, no separate `decision-service`) | Day 3 |
+| M8 | Decision types, combiner, trace | **Done**; trace gated to demo mode in P3 (STATUS-AND-RUNBOOK.md §1.8) | Day 3 |
+| M9 | Tests, security, test data, Compose polish | **Done**: isolation script (P2), sample data (P1), Docker Compose (P7) | Day 3 |
+| M10 | Submission: README, eval results, demo video | **In progress**: README (P6) and docs (P9) done; demo video not done | Day 4 (half) |
 
 Priority if time runs short (plan §14): cut hybrid search (vector only), Score type, RLS and the JS loader before anything in M7–M8.
 
