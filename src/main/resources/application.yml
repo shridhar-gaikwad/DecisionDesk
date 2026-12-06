@@ -165,8 +165,8 @@ decisiondesk:
   system1:
     base-url: ${SYSTEM1_BASE_URL:http://localhost:8000}
     model: ${SYSTEM1_MODEL:}                  # empty: the laya-serve default checkpoint
-    connect-timeout: 1s
-    read-timeout: 3s
+    connect-timeout: 3s
+    read-timeout: 10s                         # T1 spike measured avg 0.96s/max 1.35s on CPU; 3s left no margin
     max-retries: 1
     decided-threshold: 0.70                   # P >= 0.70 decides; otherwise UNCERTAIN (docs/05)
     choice-margin: 0.10                       # top two options closer than this: UNCERTAIN

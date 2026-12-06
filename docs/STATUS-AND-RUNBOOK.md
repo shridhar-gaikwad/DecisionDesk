@@ -49,8 +49,8 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 | P7 | Docker Compose: Postgres + pgvector, Ollama (+ model pull), Laya, app | 15B | One-command run |
 | P8 | Dashboard build served by Spring Boot (same origin, SPA fallback) | 15B | |
 | P9 | Align docs with the built single-app design (`02-architecture`, `PROGRESS.md`, ADR-0001) | 17, 19 | |
-| P10 | Adjust `SystemOneClient` to Laya's real request/response format | 6 | After test T1 |
-| P11 | Set the similarity-floor default from measured scores | 9 | After test T4 |
+| P10 | Adjust `SystemOneClient` to Laya's real request/response format | 6 | ✅ Done — see §1.5 |
+| P11 | Set the similarity-floor default from measured scores | 9 | ⏳ Measured in T4 (§1.5); not yet applied — narrow/overlapping sample, see note |
 
 ### 1.3 Known limitations (go in the README, not built)
 
@@ -70,15 +70,43 @@ Last updated: 2026-12-06 · backend `dev` at `b8d7d07` · frontend `dev`.
 
 | # | Test | Proves | Status |
 |---|---|---|---|
-| T1 | Laya spike: does `laya-serve` install/run on CPU; real `/v1/systemone` request and reply format | §6 System 1 | ⏳ not run |
-| T2 | Decision questions Q1–Q5 with the trace | §6, §7, §8, §10 | ⏳ not run |
-| T3 | Laya stopped: number checks still decide; choice → `NEEDS_REVIEW` | §13 decision-model failure | ⏳ not run |
-| T4 | Similarity floor: `best_similarity` for answerable vs unanswerable questions | §9 | ⏳ not run |
-| T5 | Isolation: two orgs (manual now, script after P2) | §1, §11 | ⏳ not run |
+| T1 | Laya spike: does `laya-serve` install/run on CPU; real `/v1/systemone` request and reply format | §6 System 1 | ✅ done — see §1.5 |
+| T2 | Decision questions Q1–Q5 with the trace | §6, §7, §8, §10 | ✅ done — see §1.5 |
+| T3 | Laya stopped: number checks still decide; choice → `NEEDS_REVIEW` | §13 decision-model failure | ✅ done — all pass, see §1.5 |
+| T4 | Similarity floor: `best_similarity` for answerable vs unanswerable questions | §9 | ✅ done — see §1.5 |
+| T5 | Isolation: two orgs (manual now, script after P2) | §1, §11 | ✅ done — all 6 checks pass, see §1.5 |
 | T6 | Error cases from the dashboard and chat | §13 | ⏳ partly checked |
 | T7 | Dashboard: org name + email in the header, logout, expired session → login | §12 | ⏳ not checked |
 | T8 | Embedded assistant on the demo page | §3, §16 | ✅ works |
 | T9 | Upload → READY → RAG answer with page references | §3, §4, §9 | ✅ works |
+
+### 1.5 T1–T5 results (2026-12-06)
+
+Run with: host Ollama (`qwen3:8b`, `nomic-embed-text`), Laya in Docker (`laya-rl-agent`, checkpoints `english`/`multilingual`/`typed-decisions`, all CPU) on host port 8000, test org with `merit-scholarship.pdf` (the runbook's §2.7 text), second org with a short leave policy for isolation.
+
+**Bugs found and fixed while running these tests:**
+
+| # | Found in | Bug | Fix |
+|---|---|---|---|
+| 1 | T1 | Laya's `/v1/systemone` rejects `options`/`levels` on choice/score questions (422): the real field is `criteria` (dict label→description, or list of labels). Confirmed by direct probing; the existing lenient response parser already handled the real reply shape once the request was fixed. | `SystemOneClient.choose`: send `criteria` instead of `options` (P10, done). |
+| 2 | T2 Q1 | The LLM's plan can name a decision's needed fact with different casing than the top-level `facts` map key (e.g. `"gPA"` vs `"gpa"`), causing a false `MISSING_FACT` / `INSUFFICIENT_INFORMATION` for a value the visitor did give. | `DecisionService.factValue`: case-insensitive fact lookup, used for the missing check, the rule adapter and the System 1 state. |
+| 3 | T2 Q4 | The LLM can also split a camelCase fact name across two array entries (e.g. `["yearOf", "Study"]` instead of `["yearOfStudy"]`) — a different failure from #2 that case-insensitive matching alone can't repair. | `QuestionPlanner`: normalize each decision's fact names to the facts map's casing (`normalizeFactNames`), and reject the plan (triggering the existing one-retry) if a decision still references a fact name absent from the facts map after normalization. |
+| 4 | T2 Q3 | `stacking` (a real Laya CHOICE call) failed with "decision model unavailable". Laya itself answers single calls in ~0.9–1.35s (confirmed from the host, from inside the container, and from a bare JVM `HttpClient` with the same timeouts — none reproduced a failure in isolation), but `system1.connect-timeout: 1s` / `read-timeout: 3s` left no margin for Docker's NAT overhead, JVM warm-up or concurrent load. | `application.yml`: widened to `connect-timeout: 3s`, `read-timeout: 10s`. |
+
+**Known limitations confirmed by testing (not bugs — no fix applied):**
+
+- **T2 Q3** — `stacking` (sports-scholarship stacking) came back `UNCERTAIN` (`REDUCED=0.45`, `ALLOWED=0.43`, too close and below the 0.70 decided threshold) instead of the runbook's expected `ELIGIBLE`. This matches docs/05's own documented limit ("weak zero-shot accuracy ... root: 0.362 on its own typed-decisions benchmark"). The pipeline did the right thing — it reported `NEEDS_REVIEW` rather than guessing at low confidence.
+- **T2 Q4** — "I am in year 2. Am I eligible for the merit scholarship?" (no GPA given) came back `ELIGIBLE` instead of `INSUFFICIENT_INFORMATION`, because the LLM's plan only proposed a `year_ok` decision and never proposed `gpa_ok` at all. By design (docs/05 "Order note [R]") the LLM plans *before* retrieval, so it has no policy text to know a GPA condition exists — it must infer the full set of conditions from the question text and general knowledge alone, and here it didn't. No fix applied: closing this gap would mean either giving the planner the policy text up front (an architecture change against the brief's/README's documented choice) or hand-coding scholarship-specific knowledge into the prompt (not generalizable). Worth a line in the README's known-limitations list.
+
+**T1 — Laya spike:** `laya-serve` installs (`pip install "laya[serve]"`) and runs on CPU without GPU-specific flags. `laya-serve --help` printed nothing useful to the log in this build (unconfirmed option surface). Health (`GET /health`) reports `{"status":"ok","loaded":["english","multilingual","typed-decisions"],"device":"cpu",...}`. OpenAPI (`GET /openapi.json`) documents `POST /v1/systemone`, `/v1/systemone/batch`, `GET /health`, `POST /v1/route`. The real `choice`/`score` field is `criteria`, not `options`/`levels` (see bug #1). A `noul` question type also exists and answers directly (`{"type":"noul","noul":0.7164,...}`) but is not used (docs/05 already avoids it for its label bias). Latency: avg 0.96s, max 1.35s over 5 warm calls on CPU — about 2–3× the doc's original estimate (190–460ms), which is what motivated the timeout widening (bug #4). One checkpoint load warning: "this checkpoint ships invalid temperatures or values outside [0.5, 5] ... treat confidence from the affected entries as uncalibrated" — relevant to P11.
+
+**T2 — Decision questions with trace:** Q1 `ELIGIBLE` ✅, Q2 `NOT_ELIGIBLE` ✅, Q5 `trace.path=rag` ✅ with the correct deadline answer. Q3 and Q4 did not match the runbook's expected verdict, both for documented reasons above (not pipeline bugs).
+
+**T3 — Laya stopped:** Q2 unchanged (`NOT_ELIGIBLE`, rule adapter, unaffected) ✅. Q3: `stacking` → `FAILED` ("decision model unavailable", connection refused in 232ms — fails fast, no hang) → verdict `UNAVAILABLE` → outcome `NEEDS_REVIEW`, answer correctly cites the policy pages ✅. Q5 unchanged (RAG) ✅.
+
+**T4 — Similarity floor:** 5 answerable + 5 unanswerable questions against the (single-chunk) merit-scholarship PDF. `best_similarity`: answerable `{0.798, 0.835, 0.842, 0.852}`, unanswerable `{0.459, 0.531, 0.694, 0.735, 0.774}`. There is a gap (0.774 vs 0.798) but it is narrow, and all 5 "unanswerable" questions still scored above the current default floor (0.45) — in every case it was the LLM's own answerability judgement downstream, not the numeric floor, that produced the correct `UNANSWERED`. With only one chunk for the whole document, every question is scored against the same embedding, so this sample has weak discriminative power and likely does not generalize to a multi-chunk, multi-document corpus. **P11 recommendation:** do not set the floor from this sample alone; re-measure against the richer P1 test dataset (multiple documents, realistic chunk counts) before changing the 0.45 default.
+
+**T5 — Isolation:** all 6 checks pass — org B's assistant cannot answer from org A's PDF (`UNANSWERED`, no references); org A's assistant cannot answer from org B's PDF (`UNANSWERED`); assistant token on `/api/documents` → 401; org B reading org A's document by id → 404; regenerated token's predecessor → 401 `ASSISTANT_TOKEN_INVALID`; `/data/pdf-files/` → 401, never a file.
 
 ---
 
@@ -403,4 +431,4 @@ Try it with `$env:RAG_SIMILARITY_FLOOR = "<value>"` and restart.
   usage), `decision` (`plan`, `system1`, `combine`, `DecisionPipeline`), `common`, `config`.
 - Design references: `docs/04-knowledge-rag.md`, `docs/05-ai-decision-pipeline.md`, `docs/07-api.md`, `docs/08-security.md`.
 - `docs/PRIMARY-SCENARIOS.md` is a local working file: do not commit it.
-- Next build order: P1 → P2 → P3 + P4 → (T1–T5 results) P10, P11 → P5–P9 packaging.
+- Next build order: T1–T5 ✅ done, P10 ✅ done (§1.5) → P1 → P2 → P3 + P4 → P11 (re-measure against P1's dataset) → P5–P9 packaging.

@@ -81,7 +81,7 @@ public class DecisionService {
         }
 
         List<String> needed = d.facts() == null ? List.of() : d.facts();
-        List<String> missing = needed.stream().filter(f -> plan.facts().get(f) == null).toList();
+        List<String> missing = needed.stream().filter(f -> factValue(plan.facts(), f) == null).toList();
         if (!missing.isEmpty()) {
             return DecisionResult.notDecided(d.key(), type, Status.MISSING_FACT, String.join(", ", missing),
                     sources);
@@ -90,7 +90,7 @@ public class DecisionService {
         String policy = compactPolicy(sources, d.instructions() + " " + query);
         if (type.equals("BOOLEAN") && needed.size() == 1) {
             String fact = needed.getFirst();
-            Optional<Boolean> ruled = rules.compare(fact, plan.facts().get(fact), policy);
+            Optional<Boolean> ruled = rules.compare(fact, factValue(plan.facts(), fact), policy);
             if (ruled.isPresent()) {
                 return new DecisionResult(d.key(), type, Status.DECIDED, ruled.get() ? "TRUE" : "FALSE", 1.0,
                         "rule", null, sources);
@@ -98,7 +98,7 @@ public class DecisionService {
         }
 
         Map<String, Object> applicant = new LinkedHashMap<>();
-        needed.forEach(f -> applicant.put(f, plan.facts().get(f)));
+        needed.forEach(f -> applicant.put(f, factValue(plan.facts(), f)));
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("policy", policy);
         state.put("applicant", applicant);
@@ -201,6 +201,21 @@ public class DecisionService {
 
     private static String round(double v) {
         return String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    /** The LLM plan's decisions can name a fact with different casing than the top-level facts map (e.g. "gPA" vs
+     * "gpa"); matching case-insensitively avoids a false MISSING_FACT for a value the visitor actually gave. */
+    private static Object factValue(Map<String, Object> facts, String name) {
+        Object direct = facts.get(name);
+        if (direct != null) {
+            return direct;
+        }
+        for (Map.Entry<String, Object> e : facts.entrySet()) {
+            if (e.getKey().equalsIgnoreCase(name)) {
+                return e.getValue();
+            }
+        }
+        return null;
     }
 
     private static Map<String, String> yesNo() {

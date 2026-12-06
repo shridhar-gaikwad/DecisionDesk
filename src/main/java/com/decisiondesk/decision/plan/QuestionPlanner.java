@@ -133,8 +133,9 @@ public class QuestionPlanner {
             errors.add("unknown questionType " + plan.questionType());
             return null;
         }
+        Map<String, Object> facts = plan.facts() == null ? Map.of() : plan.facts();
         QuestionPlan normalized = new QuestionPlan(type, nonNull(plan.searchQueries()),
-                plan.facts() == null ? Map.of() : plan.facts(), nonNull(plan.decisions()), plan.combine());
+                facts, normalizeFactNames(nonNull(plan.decisions()), facts), plan.combine());
         if (!normalized.needsDecisions()) {
             return new ValidPlan(normalized, null);
         }
@@ -182,6 +183,12 @@ public class QuestionPlanner {
             if (facts.size() >= 2 && d.instructions() != null
                     && d.instructions().toLowerCase(Locale.ROOT).contains(" and ")) {
                 errors.add(key + ": looks like two conditions in one; split it");
+            }
+            for (String f : facts) {
+                if (!factExists(f, plan.facts())) {
+                    errors.add(key + ": references fact '" + f + "' that is not in facts (it may have been split "
+                            + "or misspelled; use one of " + plan.facts().keySet() + ")");
+                }
             }
         }
 
@@ -253,6 +260,47 @@ public class QuestionPlanner {
 
     private static <T> List<T> nonNull(List<T> list) {
         return list == null ? List.of() : list;
+    }
+
+    /** The LLM can spell a decision's needed fact with different casing than the top-level facts map key
+     * (e.g. "gPA" vs "gpa"); rewriting it to the facts map's own casing keeps the rule adapter's word matching and
+     * System 1's state consistent, instead of leaking the mismatch into every consumer. */
+    private static List<PlannedDecision> normalizeFactNames(List<PlannedDecision> decisions,
+            Map<String, Object> facts) {
+        if (facts.isEmpty()) {
+            return decisions;
+        }
+        return decisions.stream().map(d -> {
+            if (d.facts() == null || d.facts().isEmpty()) {
+                return d;
+            }
+            List<String> canonical = d.facts().stream().map(f -> canonicalFactName(f, facts)).toList();
+            return new PlannedDecision(d.key(), d.type(), d.instructions(), d.options(), d.query(), canonical);
+        }).toList();
+    }
+
+    private static String canonicalFactName(String name, Map<String, Object> facts) {
+        if (facts.containsKey(name)) {
+            return name;
+        }
+        for (String k : facts.keySet()) {
+            if (k.equalsIgnoreCase(name)) {
+                return k;
+            }
+        }
+        return name;
+    }
+
+    private static boolean factExists(String name, Map<String, Object> facts) {
+        if (facts.containsKey(name)) {
+            return true;
+        }
+        for (String k : facts.keySet()) {
+            if (k.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** combine is null when the question needs no decisions. */

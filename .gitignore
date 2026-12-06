@@ -27,6 +27,9 @@ logs/
 # Spike output (raw model responses)
 scripts/spike/out/
 
+# Uploaded PDFs (PDF_STORAGE_DIR runtime data, never source)
+data/
+
 # Secrets and local config (never commit)
 .env
 *.env.local

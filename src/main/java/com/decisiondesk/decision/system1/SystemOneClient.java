@@ -54,7 +54,7 @@ public class SystemOneClient {
         Map<String, Object> question = new LinkedHashMap<>();
         question.put("type", "choice");
         question.put("instructions", instructions);
-        question.put("options", options);
+        question.put("criteria", options);
         Map<String, Object> body = new LinkedHashMap<>();
         if (model != null && !model.isBlank()) {
             body.put("model", model);
