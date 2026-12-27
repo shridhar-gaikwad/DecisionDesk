@@ -1,15 +1,60 @@
 # DecisionDesk
 
-Multi-tenant AI Knowledge & Decision Assistant. Organizations upload PDFs and get an embeddable assistant that
-answers from their own documents with page-level citations (`Scholarship_Rules.pdf — Page 4`). An LLM understands
-the question, a **System 1 decision model** makes the typed decisions, **Java combines them**, and the LLM writes
-the grounded answer — or says plainly that the knowledge base does not cover the question.
+**A multi-tenant AI Knowledge & Decision Assistant — where every answer is grounded, cited, and (when it
+matters) actually *decided*, not just generated.**
+
+<p align="left">
+  <img src="https://img.shields.io/badge/Java-25-orange" />
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.1.x-brightgreen" />
+  <img src="https://img.shields.io/badge/Spring%20AI-2.0.x-6DB33F" />
+  <img src="https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-336791" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB" />
+  <img src="https://img.shields.io/badge/LLM-Ollama%20(local)-000000" />
+  <img src="https://img.shields.io/badge/Deploy-Docker%20Compose-2496ED" />
+</p>
+
+## Purpose
+
+Most "AI assistant over your documents" demos are just `question → LLM → answer`, and that falls apart the
+moment a question needs a real *decision* — eligibility, a yes/no with conditions, a policy category — instead
+of a paragraph.
+
+DecisionDesk answers a sharper question: **can an LLM understand and explain, while something more reliable
+actually decides?** Each organization uploads its own PDF policies and gets back one embeddable assistant.
+Visitors ask questions in plain English; the assistant answers strictly from that organization's own documents,
+with page-level citations (`Scholarship_Rules.pdf — Page 4`) — and for questions that need structured judgment,
+the verdict comes from a dedicated decision layer, not the language model's imagination.
 
 > **Status:** working end to end — upload, retrieval, the decision pipeline, the embeddable chat widget, the admin
 > dashboard and tenant isolation are all built and tested. Built as a take-home assignment, as **one Spring Boot
 > module** rather than the microservices-plus-gateway split the plan originally called for; see
 > [ADR-0007](docs/adr/0007-single-module-app.md) for why. Progress detail: [docs/PROGRESS.md](docs/PROGRESS.md),
 > [docs/STATUS-AND-RUNBOOK.md](docs/STATUS-AND-RUNBOOK.md).
+
+## Key features
+
+- **True multi-tenancy** — every organization's documents, retrieval, decisions, and references are isolated at
+  the database-query level by `organization_id`, proven live by `scripts/isolation-check.ps1`, not just by code
+  review.
+- **Real document pipeline** — PDF upload with enforced limits (page count, file size, document count),
+  content-hash dedup, async processing (`PROCESSING → READY/FAILED`), per-page text extraction, and chunking
+  that never crosses a page boundary, so every citation points to a real page.
+- **Hybrid retrieval** — vector similarity (pgvector + HNSW) fused with full-text keyword search (Reciprocal
+  Rank Fusion), gated by a measured similarity floor; below it, the assistant says plainly it doesn't know
+  instead of guessing.
+- **A genuine three-layer decision architecture** — an LLM that only understands and explains, a separate
+  non-generative **System 1** model that decides typed sub-questions with calibrated probabilities, and
+  deterministic Java that combines them with three-valued logic into one auditable verdict. See
+  [AI architecture](#ai-architecture) below.
+- **Decision trace (demo mode)** — a reviewer can switch on a trace showing every sub-decision, its adapter,
+  confidence, and how they combined.
+- **Drop-in embeddable widget** — one assistant URL plus an iframe snippet any external site can paste in, with
+  no login and nothing admin-related exposed.
+- **Security by construction** — two independent Spring Security filter chains mean a visitor token structurally
+  cannot reach an admin endpoint; PDFs are never served over HTTP; source text reaches the LLM as labelled,
+  untrusted blocks to resist prompt injection.
+- **Full admin dashboard** — registration/login, document management, assistant configuration & embed code,
+  usage analytics — a React SPA served directly by the backend.
 
 ## Setup
 
