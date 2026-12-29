@@ -1,0 +1,19 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+
+gateway:
+  jwt-secret: ${JWT_SECRET}
+  jwt-issuer: ${JWT_ISSUER:decisiondesk}
+  documents-service-url: ${DOCUMENTS_SERVICE_URL:http://documents-service:8081}
+  assistant-service-url: ${ASSISTANT_SERVICE_URL:http://assistant-service:8000}
+  audit-service-url: ${AUDIT_SERVICE_URL:http://audit-service:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

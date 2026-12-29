@@ -1,0 +1,40 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: documents-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://postgres:5432/decisiondesk}
+    username: ${DB_USER:decisiondesk}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+documents:
+  jwt-secret: ${JWT_SECRET}
+  jwt-issuer: ${JWT_ISSUER:decisiondesk}
+  jwt-ttl: ${JWT_TTL:PT1H}
+  bcrypt-strength: ${BCRYPT_STRENGTH:10}
+  max-documents-per-org: ${MAX_DOCUMENTS_PER_ORG:10}
+  max-pages-per-document: ${MAX_PAGES_PER_DOCUMENT:20}
+  max-file-size: ${MAX_FILE_SIZE:10MB}
+  storage-dir: ${PDF_STORAGE_DIR:/data/pdf-files}
+  ingestion-service-url: ${INGESTION_SERVICE_URL:http://ingestion-rag-service:8000}
+  assistant-public-base-url: ${ASSISTANT_PUBLIC_BASE_URL:http://localhost:8080}
+  assistant-token-key: ${ASSISTANT_TOKEN_KEY}
+  assistant-default-welcome-message: ${ASSISTANT_DEFAULT_WELCOME_MESSAGE:Hi! Ask me anything about our documents.}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
