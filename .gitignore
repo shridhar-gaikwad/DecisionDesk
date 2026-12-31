@@ -5,6 +5,13 @@ build/
 # Maven
 !.mvn/wrapper/maven-wrapper.jar
 
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
 # IDE
 .idea/
 *.iml

@@ -26,11 +26,11 @@ public class IngestionClient {
     }
 
     /** Fire-and-forget hand-off: Ingestion replies 202 immediately and processes in the background. */
-    public boolean submit(UUID organizationId, UUID documentId, String storagePath) {
+    public boolean submit(UUID organizationId, UUID documentId, String storagePath, String originalFilename) {
         try {
             restClient.post()
                     .uri("/internal/ingest")
-                    .body(new IngestRequest(documentId, organizationId, storagePath))
+                    .body(new IngestRequest(documentId, organizationId, storagePath, originalFilename))
                     .retrieve()
                     .toBodilessEntity();
             return true;
@@ -40,6 +40,8 @@ public class IngestionClient {
         }
     }
 
-    public record IngestRequest(UUID documentId, UUID organizationId, String storagePath) {
+    /** originalFilename is passed through because the embedded text is tagged "{filename} — p.{n}: …" and
+     * Ingestion has no direct access to Documents Service's own tables. */
+    public record IngestRequest(UUID documentId, UUID organizationId, String storagePath, String originalFilename) {
     }
 }

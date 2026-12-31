@@ -82,7 +82,7 @@ public class DocumentService {
             }
         });
 
-        if (!ingestion.submit(orgId, documentId, storagePath)) {
+        if (!ingestion.submit(orgId, documentId, storagePath, filename)) {
             transaction.executeWithoutResult(status -> {
                 Document current = documents.findByIdAndOrganizationId(documentId, orgId).orElseThrow();
                 current.markFailed("INGESTION_UNAVAILABLE");
@@ -125,7 +125,7 @@ public class DocumentService {
             current.markProcessing();
             return current;
         });
-        ingestion.submit(tenant.orgId(), documentId, document.getStoragePath());
+        ingestion.submit(tenant.orgId(), documentId, document.getStoragePath(), document.getOriginalFilename());
         return document;
     }
 
