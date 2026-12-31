@@ -29,3 +29,6 @@ class EmbeddingClient:
                     f"Embedding has {len(vector)} dimensions; expected {self._expected_dimensions}"
                 )
         return vectors
+
+    async def embed_one(self, text: str) -> list[float]:
+        return (await self.embed_batch([text]))[0]

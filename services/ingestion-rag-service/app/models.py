@@ -30,3 +30,33 @@ class StatusReport(BaseModel):
     status: DocumentStatus
     chunk_count: int = Field(alias="chunkCount", default=0)
     error_code: str | None = Field(alias="errorCode", default=None)
+
+
+class RetrievalRequest(BaseModel):
+    """POST /internal/retrieve, called by Assistant Service once per question."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    organization_id: UUID = Field(alias="organizationId")
+    question: str
+
+
+class ChunkHitResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    chunk_id: UUID = Field(alias="chunkId")
+    document_id: UUID = Field(alias="documentId")
+    page_number: int = Field(alias="pageNumber")
+    chunk_index: int = Field(alias="chunkIndex")
+    content: str
+    similarity: float
+    vector_rank: int | None = Field(alias="vectorRank")
+    text_rank: int | None = Field(alias="textRank")
+    rrf_score: float = Field(alias="rrfScore")
+
+
+class RetrievalResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    chunks: list[ChunkHitResponse]
+    best_similarity: float = Field(alias="bestSimilarity")

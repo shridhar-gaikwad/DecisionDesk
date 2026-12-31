@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,3 +23,10 @@ class Settings(BaseSettings):
 
     chunk_size_tokens: int = 500
     chunk_overlap_tokens: int = 80
+
+    # Hybrid retrieval (vector + full-text, fused with Reciprocal Rank Fusion). top_k and
+    # similarity_floor reuse the Java service's env var names since both tune the same behaviour.
+    candidates_per_branch: int = 20
+    rrf_k: int = 60
+    top_k: int = Field(default=6, validation_alias="RAG_TOP_K")
+    similarity_floor: float = Field(default=0.55, validation_alias="RAG_SIMILARITY_FLOOR")

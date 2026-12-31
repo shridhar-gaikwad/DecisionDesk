@@ -12,8 +12,9 @@ from app.chunker import TextChunker
 from app.config import Settings
 from app.documents_client import DocumentsClient
 from app.embeddings import EmbeddingClient
-from app.models import IngestRequest
+from app.models import ChunkHitResponse, IngestRequest, RetrievalRequest, RetrievalResponse
 from app.pipeline import IngestionPipeline
+from app.retrieval_service import RetrievalService
 from app.storage import Storage
 
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
         settings, app.state.pool, app.state.storage, app.state.chunker,
         app.state.embedding_client, app.state.documents_client,
     )
+    app.state.retrieval_service = RetrievalService(settings, app.state.pool, app.state.embedding_client)
     # Bounded: at most pdf_processing_concurrency documents at once, the rest queue
     # (CPU-only Ollama is slow) — mirrors DocumentProcessor's fixed thread pool.
     app.state.semaphore = asyncio.Semaphore(settings.pdf_processing_concurrency)
@@ -69,6 +71,32 @@ async def _process_bounded(request: IngestRequest) -> None:
         await app.state.pipeline.process(
             request.document_id, request.organization_id, request.storage_path, request.original_filename
         )
+
+
+@app.post("/internal/retrieve", response_model=RetrievalResponse, response_model_by_alias=True)
+async def retrieve(request: RetrievalRequest):
+    """Service-to-service only: Assistant Service calls this once per question. Returns the fused
+    hybrid-search chunks, or an empty list (with the best similarity it still saw) when nothing
+    clears the similarity floor — the caller should then answer "not in the knowledge base"
+    without calling the LLM, same as the monolith's retrieval guard."""
+    result = await app.state.retrieval_service.retrieve(request.organization_id, request.question)
+    return RetrievalResponse(
+        chunks=[
+            ChunkHitResponse(
+                chunk_id=hit.chunk_id,
+                document_id=hit.document_id,
+                page_number=hit.page_number,
+                chunk_index=hit.chunk_index,
+                content=hit.content,
+                similarity=hit.similarity,
+                vector_rank=hit.vector_rank,
+                text_rank=hit.text_rank,
+                rrf_score=hit.rrf_score,
+            )
+            for hit in result.chunks
+        ],
+        best_similarity=result.best_similarity,
+    )
 
 
 @app.exception_handler(Exception)
