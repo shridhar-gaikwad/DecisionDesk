@@ -1,0 +1,177 @@
+# Full microservices stack: API Gateway + 5 backend services, Postgres+pgvector, Ollama and Laya.
+# Only the gateway's port is published; everything else stays on the private compose network.
+# Usage (from this directory): cp .env.example .env, fill in the required values, then
+# `docker compose up -d --build`.
+#
+# This is separate from the repo root's docker-compose.yml, which still runs the original
+# monolith — that stack is untouched and keeps working independently of this one. Ollama's and
+# Laya's model caches are shared between the two (fixed volume names below) so switching between
+# them never re-downloads multi-GB model weights.
+name: decisiondesk-services
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-decisiondesk}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-decisiondesk}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-decisiondesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - decisiondesk-ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: pulls the two models, then exits. Services that need Ollama wait for this to
+  # complete successfully instead of each pulling (and racing) on their own.
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint:
+      - sh
+      - -c
+      - "ollama pull ${OLLAMA_CHAT_MODEL:-qwen3:8b} && ollama pull ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+    restart: "no"
+
+  laya:
+    build: ../scripts/spike/laya
+    environment:
+      LAYA_ARGS: ${LAYA_ARGS:-}
+    volumes:
+      - decisiondesk-laya-models:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  documents-service:
+    build: ./documents-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-decisiondesk}
+      DB_USER: ${DB_USERNAME:-decisiondesk}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -base64 32)}
+      JWT_ISSUER: ${JWT_ISSUER:-decisiondesk}
+      ASSISTANT_TOKEN_KEY: ${ASSISTANT_TOKEN_KEY:?Set ASSISTANT_TOKEN_KEY in .env (openssl rand -base64 32)}
+      ASSISTANT_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      INGESTION_SERVICE_URL: http://ingestion-rag-service:8000
+      PDF_STORAGE_DIR: /data/pdf-files
+    volumes:
+      - pdf-files:/data/pdf-files
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # No healthcheck block: the image's own Dockerfile HEALTHCHECK (curl /actuator/health) is
+    # what `depends_on: condition: service_healthy` elsewhere in this file waits on.
+
+  audit-service:
+    build: ./audit-service
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-decisiondesk}
+      DB_USER: ${DB_USERNAME:-decisiondesk}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ingestion-rag-service:
+    build: ./ingestion-rag-service
+    environment:
+      DATABASE_URL: postgresql://${DB_USERNAME:-decisiondesk}:${DB_PASSWORD:?Set DB_PASSWORD in .env}@postgres:5432/${DB_NAME:-decisiondesk}
+      DOCUMENTS_SERVICE_URL: http://documents-service:8081
+      STORAGE_DIR: /data/pdf-files
+      PDF_PROCESSING_CONCURRENCY: ${PDF_PROCESSING_CONCURRENCY:-1}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
+      RAG_TOP_K: ${RAG_TOP_K:-6}
+      RAG_SIMILARITY_FLOOR: ${RAG_SIMILARITY_FLOOR:-0.55}
+    volumes:
+      - pdf-files:/data/pdf-files
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+      documents-service:
+        condition: service_healthy
+
+  decision-service:
+    build: ./decision-service
+    environment:
+      INGESTION_SERVICE_URL: http://ingestion-rag-service:8000
+      SYSTEM1_BASE_URL: http://laya:8000
+      SYSTEM1_MODEL: ${SYSTEM1_MODEL:-}
+    depends_on:
+      ingestion-rag-service:
+        condition: service_healthy
+      laya:
+        condition: service_healthy
+
+  assistant-service:
+    build: ./assistant-service
+    environment:
+      DOCUMENTS_SERVICE_URL: http://documents-service:8081
+      INGESTION_SERVICE_URL: http://ingestion-rag-service:8000
+      DECISION_SERVICE_URL: http://decision-service:8000
+      AUDIT_SERVICE_URL: http://audit-service:8082
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3:8b}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      DECISION_PIPELINE_ENABLED: ${DECISION_PIPELINE_ENABLED:-true}
+      ASK_RATE_LIMIT_PER_IP: ${ASK_RATE_LIMIT_PER_IP:-10}
+      ASK_RATE_LIMIT_PER_TOKEN: ${ASK_RATE_LIMIT_PER_TOKEN:-60}
+    depends_on:
+      documents-service:
+        condition: service_healthy
+      ingestion-rag-service:
+        condition: service_healthy
+      decision-service:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+
+  api-gateway:
+    build: ./api-gateway
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -base64 32)}
+      JWT_ISSUER: ${JWT_ISSUER:-decisiondesk}
+      DOCUMENTS_SERVICE_URL: http://documents-service:8081
+      ASSISTANT_SERVICE_URL: http://assistant-service:8000
+      AUDIT_SERVICE_URL: http://audit-service:8082
+    depends_on:
+      documents-service:
+        condition: service_healthy
+      assistant-service:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  pdf-files:
+  # Fixed names: the monolith's root docker-compose.yml and the spike stack both reuse these same
+  # downloaded models, so only one of the three stacks ever has to pull them.
+  decisiondesk-ollama-models:
+    name: decisiondesk-ollama-models
+  decisiondesk-laya-models:
+    name: decisiondesk-laya-models
