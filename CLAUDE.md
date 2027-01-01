@@ -13,11 +13,11 @@ Split rule: **Java owns business/CRUD/auth; Python owns everything AI (RAG, LLM 
 | 1 | `api-gateway` | Java | ✅ built | Single entry point: routing, JWT validation (decode-only), rate limiting, circuit breakers |
 | 2 | `documents-service` | Java | ✅ built | Org/user auth (registration, login, JWT issuance), document upload/validation/storage/metadata, assistant config CRUD (token, embed code, demo mode) |
 | 3 | `audit-service` | Java | ⏳ not started | Question/answer logs, decision traces, usage analytics for the dashboard |
-| 4 | `ingestion-rag-service` | Python (FastAPI) | ⏳ not started | PDF extraction, chunking, embeddings, pgvector read/write, hybrid vector+keyword retrieval |
-| 5 | `decision-service` | Python (FastAPI) | ⏳ not started | Typed Boolean/Choice decision evaluation, three-valued combination logic, verdict + confidence + trace |
-| 6 | `assistant-service` | Python (FastAPI) | ⏳ not started | `/api/ask` brain: LLM understand → retrieve (Ingestion) → decide (Decision) → LLM explain |
+| 4 | `ingestion-rag-service` | Python (FastAPI) | ✅ built | PDF extraction, chunking, embeddings, pgvector read/write, hybrid vector+keyword retrieval |
+| 5 | `decision-service` | Python (FastAPI) | ✅ built | Typed Boolean/Choice decision evaluation, three-valued combination logic, verdict + confidence + trace |
+| 6 | `assistant-service` | Python (FastAPI) | ✅ built | `/api/ask` brain: LLM understand → retrieve (Ingestion) → decide (Decision) → LLM explain |
 
-Services live under `services/<service-name>/`. Being built **one service at a time** — do not start the next until the current one is confirmed working.
+Services live under `services/<service-name>/`. Being built **one service at a time** — do not start the next until the current one is confirmed working. Only `audit-service` remains.
 
 ### Request flow / auth model
 
@@ -27,7 +27,7 @@ Service-to-service calls use `/internal/**` paths, which bypass the Gateway and 
 
 ### Data
 
-One shared PostgreSQL instance; each service owns its own tables with **no cross-service foreign keys**. Cross-service references (e.g. a chunk's `document_id`) are plain UUIDs validated via API call, not DB constraints. Flyway manages migrations, one migration history per service.
+One shared PostgreSQL instance; each service owns its own tables with **no cross-service foreign keys**. Cross-service references (e.g. a chunk's `document_id`) are plain UUIDs validated via API call, not DB constraints. Flyway manages migrations for the Java services; Ingestion & RAG Service (its only Python service with a database) uses its own lightweight SQL-file runner instead. Concrete example of the no-FK rule: `document_chunk` has no FK to `document`, so Assistant Service resolves a retrieved chunk's `document_id` to a filename via Documents Service's `GET /internal/documents/filenames` rather than a join.
 
 ## Tech stack
 
@@ -40,12 +40,15 @@ One shared PostgreSQL instance; each service owns its own tables with **no cross
 - BCrypt (password hashing), AES-256-GCM (assistant token encryption), SHA-256 (assistant token lookup hash)
 - Maven; each service packaged as its own executable jar; multi-stage Docker build (`maven:3.9-eclipse-temurin-25` → `eclipse-temurin:25-jre`)
 
-**Python services** (planned: `ingestion-rag-service`, `decision-service`, `assistant-service`):
-- FastAPI
-- pgvector client for hybrid (vector + full-text) retrieval
-- Ollama (qwen3:8b) for LLM understand/explain steps
+**Python services** (`ingestion-rag-service`, `decision-service`, `assistant-service` — all built):
+- FastAPI, `uvicorn[standard]`, `httpx` for service-to-service calls, Pydantic v2 (`BaseModel`/`BaseSettings`) for request/response shapes and env-driven config
+- `ingestion-rag-service`: `asyncpg` (raw SQL, no ORM) + pgvector for chunk storage and hybrid (vector + full-text, RRF-fused) retrieval; `pypdf` for extraction; `regex` (not stdlib `re`) wherever the ported Java relied on `\p{L}`/`\p{Ll}` Unicode property classes; a lightweight idempotent SQL-file migration runner (`db_bootstrap.py`) instead of Alembic/Flyway for its one table
+- `decision-service`: stateless (no DB) — calls Ingestion's `/internal/retrieve` per decision and Laya's `/v1/systemone`; never calls an LLM
+- `assistant-service`: stateless (no DB) — the only service making LLM calls (Ollama's native `/api/chat`, not Spring AI), for the plan ("understand") and explain/generate steps; orchestrates calls to Documents Service (token/readiness/filenames), Ingestion (retrieval) and Decision Service (typed decisions)
+- Ollama (qwen3:8b) for LLM understand/explain steps; `nomic-embed-text` for embeddings (Ingestion Service only)
 - Laya (`laya-serve`, `/v1/systemone`) for non-generative System-1 typed decisions — unless the open question below is resolved in favor of a Python-native model
-- Synchronous REST (or gRPC) between Assistant → Ingestion/Decision; no message queue at this scale
+- Synchronous REST between Assistant → Documents/Ingestion/Decision; no message queue at this scale
+- Multi-stage Docker build (`python:3.13-slim`), non-root user, `/health` + `curl`-based `HEALTHCHECK`, same pattern across all three
 
 **Cross-cutting**
 - PostgreSQL 17 + pgvector, shared instance, one schema/table-set per service
