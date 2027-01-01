@@ -12,12 +12,12 @@ Split rule: **Java owns business/CRUD/auth; Python owns everything AI (RAG, LLM 
 |---|---|---|---|---|
 | 1 | `api-gateway` | Java | ✅ built | Single entry point: routing, JWT validation (decode-only), rate limiting, circuit breakers |
 | 2 | `documents-service` | Java | ✅ built | Org/user auth (registration, login, JWT issuance), document upload/validation/storage/metadata, assistant config CRUD (token, embed code, demo mode) |
-| 3 | `audit-service` | Java | ⏳ not started | Question/answer logs, decision traces, usage analytics for the dashboard |
+| 3 | `audit-service` | Java | ✅ built | Question/answer logs, usage analytics for the dashboard |
 | 4 | `ingestion-rag-service` | Python (FastAPI) | ✅ built | PDF extraction, chunking, embeddings, pgvector read/write, hybrid vector+keyword retrieval |
 | 5 | `decision-service` | Python (FastAPI) | ✅ built | Typed Boolean/Choice decision evaluation, three-valued combination logic, verdict + confidence + trace |
 | 6 | `assistant-service` | Python (FastAPI) | ✅ built | `/api/ask` brain: LLM understand → retrieve (Ingestion) → decide (Decision) → LLM explain |
 
-Services live under `services/<service-name>/`. Being built **one service at a time** — do not start the next until the current one is confirmed working. Only `audit-service` remains.
+Services live under `services/<service-name>/`. Built **one service at a time**, in order. All 6 are now built; none have been run end-to-end against a live Postgres/Docker Compose stack in this environment yet — see "Docker Compose" below. Decision traces are not persisted anywhere (the monolith never stored `DecisionTrace` either, only returned it transiently), despite the summary in row 3.
 
 ### Request flow / auth model
 
@@ -31,13 +31,13 @@ One shared PostgreSQL instance; each service owns its own tables with **no cross
 
 ## Tech stack
 
-**Java services** (`api-gateway`, `documents-service`, and planned `audit-service`):
+**Java services** (`api-gateway`, `documents-service`, `audit-service` — all built):
 - Java 25
 - Spring Boot 4.1.3 — note the modularized security autoconfiguration in this version: `org.springframework.boot.security.autoconfigure.*` and `org.springframework.boot.security.oauth2.server.resource.autoconfigure.*`, not the pre-4.1 `org.springframework.boot.autoconfigure.security.*` packages
-- `spring-boot-starter-webmvc` (not `-web`), `spring-boot-starter-validation`, `spring-boot-starter-data-jpa`, `spring-boot-starter-flyway` + `flyway-database-postgresql`, `spring-boot-starter-security-oauth2-resource-server` (JWT encode/decode via Nimbus only — full Spring Security auto-config is excluded, see below), `spring-boot-starter-actuator`, `spring-boot-configuration-processor`
+- `spring-boot-starter-webmvc` (not `-web`), `spring-boot-starter-validation`, `spring-boot-starter-flyway` + `flyway-database-postgresql`, `spring-boot-starter-actuator`, `spring-boot-configuration-processor`
+- `documents-service` additionally: `spring-boot-starter-data-jpa`, `spring-boot-starter-security-oauth2-resource-server` (JWT encode/decode via Nimbus only — full Spring Security auto-config is excluded, see below), Apache PDFBox 3.0.8 (PDF validation/extraction), BCrypt/AES-256-GCM/SHA-256 (password hashing, assistant token encryption/lookup)
+- `audit-service`: `spring-boot-starter-jdbc` (`JdbcClient`, no ORM/entities — it only inserts and aggregates `question_log`) instead of `-data-jpa`; no Spring Security dependency at all, since it never issues or decodes a JWT
 - PostgreSQL 17 driver + pgvector (Ingestion Service only)
-- Apache PDFBox 3.0.8 (Documents Service, PDF validation/extraction)
-- BCrypt (password hashing), AES-256-GCM (assistant token encryption), SHA-256 (assistant token lookup hash)
 - Maven; each service packaged as its own executable jar; multi-stage Docker build (`maven:3.9-eclipse-temurin-25` → `eclipse-temurin:25-jre`)
 
 **Python services** (`ingestion-rag-service`, `decision-service`, `assistant-service` — all built):
@@ -59,7 +59,7 @@ One shared PostgreSQL instance; each service owns its own tables with **no cross
 
 ## Known security-sensitive detail
 
-Spring Boot 4.1's `ServletWebSecurityAutoConfiguration` installs a default HTTP-Basic/form-login filter chain that is **not** gated on a `JwtDecoder` bean existing. Every Java service that pulls in `spring-boot-starter-security-oauth2-resource-server` but does **not** want Spring's default security must explicitly exclude `ServletWebSecurityAutoConfiguration` (alongside `SecurityAutoConfiguration` and `UserDetailsServiceAutoConfiguration`) in its `@SpringBootApplication(exclude = {...})`, or every endpoint — including public ones like `/api/auth/register` — gets locked behind Basic Auth. Already applied in `documents-service`; apply the same exclusions in `audit-service` when it's built.
+Spring Boot 4.1's `ServletWebSecurityAutoConfiguration` installs a default HTTP-Basic/form-login filter chain that is **not** gated on a `JwtDecoder` bean existing. Every Java service that pulls in `spring-boot-starter-security-oauth2-resource-server` but does **not** want Spring's default security must explicitly exclude `ServletWebSecurityAutoConfiguration` (alongside `SecurityAutoConfiguration` and `UserDetailsServiceAutoConfiguration`) in its `@SpringBootApplication(exclude = {...})`, or every endpoint — including public ones like `/api/auth/register` — gets locked behind Basic Auth. Already applied in `documents-service` (the one Java service besides the Gateway that touches JWTs at all, since it issues them). `audit-service` sidesteps the whole gotcha instead: it never issues or decodes a JWT, so it has no `spring-boot-starter-security-oauth2-resource-server` dependency, Spring Security is never on its classpath, and `ServletWebSecurityAutoConfiguration` never runs. Prefer that (no security starter at all) over adding the exclusions to a future Java service that doesn't need JWT encode/decode.
 
 ## Open questions (from the restructuring plan)
 
