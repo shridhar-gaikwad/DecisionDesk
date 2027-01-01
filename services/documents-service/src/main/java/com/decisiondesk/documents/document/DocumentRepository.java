@@ -1,5 +1,6 @@
 package com.decisiondesk.documents.document;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,9 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     Optional<Document> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
     List<Document> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
+
+    /** Assistant Service resolves a retrieved chunk's document_id to a filename for citations this way. */
+    List<Document> findAllByOrganizationIdAndIdIn(UUID organizationId, Collection<UUID> ids);
 
     /** On startup: documents left PROCESSING by a stopped instance can never finish; let the admin retry them. */
     @Modifying
